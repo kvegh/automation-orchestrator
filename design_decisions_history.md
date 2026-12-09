@@ -1,5 +1,36 @@
 # Design decisions history
 
+## WF7 scope and review checkpoint — 2026-12-09 19:46 CET
+
+Reconciled the existing WF7 task record (`bead-wd-0gnz.45.29`) with the unchanged
+installer. That record attributes these decisions to the user on 8 December
+2026 (exact message times unavailable): use a disposable externally supplied
+OpenShift cluster; retain AAP SSO; register a separate Orchestrator deployment
+job with protected cluster-URL/admin-password launch inputs; verify TLS against
+the public AAP origin; create three demonstration workflows (CVE response,
+incident remediation and self-service VM deployment), with approvals and calls
+to existing AAP automation. These are recorded scope decisions, not implemented
+or live-verified rewrite behavior. They supersede the earlier visualization-only
+backlog boundary for WF7. The existing installer and surveys remain the old code.
+
+Official Automation Orchestrator 2026.8 documentation now establishes a supported
+[workflow creation API](https://docs.redhat.com/en/documentation/automation_orchestrator/2026.8/develop-manage_workflows_through_the_api),
+including `POST /api/v1/workflows`; the earlier unknown-endpoint assumption is
+superseded. [Integration credentials](https://docs.redhat.com/en/documentation/automation_orchestrator/2026.8/configure-integrations_in_the_automation_orchestrator)
+serve discovery/health checks, while workflow runtime credentials are configured
+separately. SSO does not by itself prove per-user AAP job authorization. Exact
+builder dropdown filtering remains a live-verification gap.
+
+The official [system requirements](https://docs.redhat.com/en/documentation/automation_orchestrator/2026.8/install-automation_orchestrator_system_requirements)
+specify PostgreSQL 15. Selecting an explicit database image remains a proposal
+pending the user's approval; no database choice or migration is adopted here.
+
+Still pending: the proposed limited AAP service account, stale OAuth-application
+lifecycle, operator update/version policy and database-version choice. The old
+Organization Execute suggestion was not approved; a narrower demo-template
+permission proposal is awaiting the user's answer. No rewrite, cluster change,
+dependency installation or new deployment occurred in this review.
+
 This retrospective uses the repository's Git history and its documentation. Historical
 rationale below is documented in those sources; no deployment details or secret values are
 recorded here.

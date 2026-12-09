@@ -1,5 +1,10 @@
 # Automation Orchestrator Deployment
 
+WF7's lean rewrite is under review. The installer documented below is the
+existing implementation; the approved rewrite scope and pending decisions are
+recorded in [design decisions](design_decisions_history.md#wf7-scope-and-review-checkpoint--2026-12-09-1946-cet).
+The three new demo workflows and revised access policy are not implemented yet.
+
 Deploys Automation Orchestrator on OpenShift via OLM, with CloudNativePG for PostgreSQL and
 optional AAP integration.
 
