@@ -34,7 +34,8 @@ uses the operator default. PostgreSQL 15 is the documented product requirement,
 not a verified historical runtime version. Selecting an explicit database image
 remains a pending proposal, not a repair for an observed failure.
 
-Implementation commit: recorded in the follow-up documentation commit.
+Implementation commit: `4bd5a90` (public source 0.1.0). This remains a local
+checkpoint pending the paired rewrite and backend-schema verification.
 
 ## Prepare separate execution credentials (0.0.1) — 2026-12-09 CET
 
