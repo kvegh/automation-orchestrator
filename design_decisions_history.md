@@ -62,7 +62,8 @@ both password questions. This is separate from the seven neutral defaults.
 
 The backend credential-host field and actual new module execution remain live
 verification gaps. No live target/account/role configuration is claimed.
-Implementation references will be recorded after the source commits.
+Implementation: public `09fd244` (0.2.0), paired private `698add7` (0.5.0).
+These identify source delivery, not deployed acceptance.
 
 
 ## Defer demo workflow deployment; continue the lean installer — recorded 2026-12-09 22:46 CET

@@ -235,7 +235,8 @@ checks. See [the lookup implementation](https://github.com/ansible/ansible.platf
 and [action error handling](https://github.com/ansible/ansible.platform/blob/v2.7.20260930/plugins/action/base_action.py).
 
 OpenShift login now uses certified `redhat.openshift.openshift_auth` 6.0.0.
-Its upstream source, with the documented downstream namespace substitutions,
+Its [upstream source](https://github.com/openshift/community.okd/blob/6.0.0/plugins/modules/openshift_auth.py),
+with the [documented downstream namespace substitutions](https://github.com/openshift/community.okd/blob/6.0.0/ci/downstream.sh),
 matched the exact certified Hub file checksum. It handles OAuth discovery, CSRF
 and CA validation. Its Python dependencies are already in the supplied EE.
 Actual execution still needs normal collection synchronization and a live target.
