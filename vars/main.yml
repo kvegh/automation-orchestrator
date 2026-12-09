@@ -20,6 +20,11 @@ pg_ssl_mode: require
 disable_tls_verification: 'No'
 aap_validate_certs: true
 
+# Attach a native AAP credential for the limited runtime/discovery account.
+# SSO setup continues to use the separately supplied aap_admin_* credentials.
+orchestrator_aap_execution_username: "{{ lookup('ansible.builtin.env', 'CONTROLLER_USERNAME') }}"
+orchestrator_aap_execution_password: "{{ lookup('ansible.builtin.env', 'CONTROLLER_PASSWORD') }}"
+
 # Required -- provide via job template survey or extra vars
 # ocp_api_url: "https://api.cluster.example.com:6443"
 # ocp_admin_password: "<survey-password-field>"

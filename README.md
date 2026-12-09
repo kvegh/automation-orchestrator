@@ -1,13 +1,18 @@
 # Automation Orchestrator Deployment
 
+Source version **0.0.1**: limited-account preparation. The full WF7 rewrite
+and its deployed acceptance remain incomplete.
+
 WF7's lean rewrite is under review. The installer documented below is the
 existing implementation; the approved rewrite scope and pending decisions are
 recorded in [design decisions](design_decisions_history.md#wf7-scope-and-review-checkpoint--2026-12-09-1946-cet).
-The three new demo workflows and revised access policy are not implemented yet.
+The three new demo workflows and their final template grants are not implemented
+yet. The separate execution-credential path is prepared in source.
 
 The approved execution policy uses a dedicated AAP service account with Execute
 access only to the templates used by those workflows. Account configuration
-belongs in the private companion. Implementation and verification are pending.
+belongs in the private companion. Account application, role grants and live
+verification remain pending.
 
 Deploys Automation Orchestrator on OpenShift via OLM, with CloudNativePG for PostgreSQL and
 optional AAP integration.
@@ -79,6 +84,15 @@ The playbooks no longer read the repository's `vars/vault.yml`. For AAP integrat
 survey, credential injection, or an explicitly selected encrypted variables file. Omit all three
 (or leave all three empty) to deploy Orchestrator standalone.
 
+Keep these administrator inputs for SSO setup only. Also attach the existing
+native **Red Hat Ansible Automation Platform** credential type containing the
+limited execution account. The playbook reads its protected
+`CONTROLLER_USERNAME` and `CONTROLLER_PASSWORD` values; its `CONTROLLER_HOST`
+must match the selected AAP origin. Protected CLI inputs may instead supply
+`orchestrator_aap_execution_username` and `orchestrator_aap_execution_password`.
+There is no fallback to the SSO administrator. Missing execution credentials or
+a mismatching native credential host stop deployment before OpenShift changes.
+
 The target must be an HTTPS origin, for example `https://aap.example.com`. It must be reachable
 and trusted by the OpenShift pods; an internal URL works when the cluster can reach and resolve it.
 AAP certificate validation defaults to `true`. Cleanup also accepts `aap_ca_path` for a private CA
@@ -149,6 +163,9 @@ certificate as established trust.
    passwords. Leave all three AAP inputs empty for a standalone deployment.
 6. Attach a Vault credential only if you explicitly load a launch-time Vault file. The old
    repository `vars/vault.yml` no longer selects the target or requires a credential.
+7. For AAP integration, attach the native AAP credential for the limited execution
+   account. The private companion prepares this attachment separately from the
+   SSO administrator survey inputs. Importing the companion does not deploy Orchestrator.
 
 ### Cleanup between deployments
 
@@ -189,14 +206,21 @@ Step-by-step detail, expected pods and verification steps are in
 
 Re-running the playbook is safe. Secrets use a check-before-create pattern (passwords generated
 only on the first run); identity provider, credential and integration are each checked via the
-Orchestrator REST API before POST; OLM Subscriptions and InstallPlans are idempotent by nature.
+Orchestrator REST API before POST. Operator versions are not yet fixed: the old
+installer can approve an available InstallPlan during a repeat run. The WF7
+operator-update policy remains undecided.
 An existing AAP identity provider or integration for a different URL stops the run rather than
 silently retaining the old target. Rebinding an existing Orchestrator is a separate migration.
 
 ## Known gaps
 
-The PostgreSQL image version is unpinned and the EE is larger than it needs to be — see
-[Known gaps / TODO](documentation.md#known-gaps--todo).
+The PostgreSQL image version remains unpinned. The official 2026.8 credential
+documentation also requires an AAP Host input, which the old credential payload
+does not supply. Its exact API input identifier needs verification against the
+deployed credential-type schema before credential acceptance can be claimed.
+The three WF7 workflows, final permission grants and deployed workflow tests
+remain incomplete. See [Known gaps / TODO](documentation.md#known-gaps--todo)
+for earlier implementation limitations.
 
 ## Validation
 
@@ -207,7 +231,14 @@ python3 -m unittest discover -s tests -v
 ANSIBLE_LOCAL_TEMP=/tmp/orchestrator-ansible-local ansible-playbook --syntax-check -i localhost, cleanup-aap-orchestrator.yml
 ```
 
-The tests start only a local HTTPS Gateway double, trust its generated test certificate, and run
-actual Ansible cleanup tasks. They check target selection, exact matching, missing applications,
-ambiguous results, deletion failure, token revocation, and rejection of unsafe inputs before any
-network request. They do not contact AAP or OpenShift.
+The tests start local HTTPS API doubles, trust their generated test certificates,
+and run actual Ansible tasks. They check target selection, exact matching,
+cleanup failures and token revocation, plus separate SSO/execution credentials,
+credential-ID reuse, preflight rejection and protected output. They do not
+contact AAP, Orchestrator or OpenShift. These tests do not establish acceptance
+of the deployed Orchestrator credential schema or any complete WF7 workflow.
+
+Test-only Python supplies the HTTPS endpoints and captures requests. Native
+Ansible drives the actual tasks under test; it does not provide an HTTP mock
+server. The fixture uses the Python standard library, existing PyYAML and
+OpenSSL, adds no deployed component, and is verified by the test command above.

@@ -1,4 +1,7 @@
-"""Exercise cleanup against a local HTTPS Gateway double, never a real AAP."""
+"""Exercise AAP target and credential wiring against local HTTPS doubles.
+
+Test-only server rationale and verification: README.md#validation.
+"""
 
 import base64
 import json
@@ -46,6 +49,10 @@ class AAPTargetTests(unittest.TestCase):
         self.requests = []
         self.matches = [{"id": 42, "name": "Syntara"}]
         self.fail_delete = False
+        self.controller_environment = {}
+        self.credentials = []
+        self.credential_payloads = []
+        self.sso_payloads = []
         test = self
 
         class Gateway(BaseHTTPRequestHandler):
@@ -60,7 +67,24 @@ class AAPTargetTests(unittest.TestCase):
                 test.requests.append((self.command, self.path, self.headers.get("Authorization")))
                 status, body = 200, {}
                 expected_auth = "Bearer temporary-test-token"
-                if self.command == "POST" and path.path == "/api/gateway/v1/tokens/":
+                if path.path.startswith("/api/v1/"):
+                    expected_auth = "Bearer orchestrator-test-token"
+                    if self.command == "GET" and path.path == "/api/v1/credentials":
+                        body = {"resources": [dict(credential, inputs={
+                            key: "$encrypted$" for key in credential["inputs"]
+                        }) for credential in test.credentials]}
+                    elif self.command == "POST" and path.path == "/api/v1/credentials":
+                        payload = json.loads(body_bytes)
+                        test.credential_payloads.append(payload)
+                        test.credentials.append(dict(payload, id="execution-credential-id"))
+                        # Echo secret inputs to prove registered responses stay masked.
+                        status, body = 201, test.credentials[-1]
+                    elif self.command == "POST" and path.path == "/api/v1/identity_providers/setup_aap_oidc":
+                        test.sso_payloads.append(json.loads(body_bytes))
+                        status, body = 201, {"id": "test-idp"}
+                    else:
+                        status = 404
+                elif self.command == "POST" and path.path == "/api/gateway/v1/tokens/":
                     test.assertEqual(json.loads(body_bytes)["scope"], "write")
                     expected_auth = "Basic " + base64.b64encode(b"target-admin:target-password").decode()
                     status, body = 201, {"id": 99, "token": "temporary-test-token"}
@@ -97,6 +121,8 @@ class AAPTargetTests(unittest.TestCase):
             "aap_admin_password": "target-password",
             "aap_cleanup_application_names": ["Syntara"],
             "aap_ca_path": str(self.cert),
+            "orchestrator_aap_execution_username": "limited-execution-user",
+            "orchestrator_aap_execution_password": "execution-password-canary",
         }
 
     def tearDown(self):
@@ -104,22 +130,29 @@ class AAPTargetTests(unittest.TestCase):
         self.server.server_close()
         self.thread.join()
 
-    def run_cleanup(self, playbook="cleanup-aap-orchestrator.yml"):
+    def run_cleanup(self, playbook="cleanup-aap-orchestrator.yml", verbose=False):
         variables_file = self.directory / "launch.json"
         variables_file.write_text(json.dumps(self.variables))
         variables_file.chmod(0o600)
         environment = dict(os.environ)
+        # Never inherit real attached credentials into this local-only fixture.
+        for name in ("CONTROLLER_HOST", "CONTROLLER_USERNAME", "CONTROLLER_PASSWORD"):
+            environment.pop(name, None)
+        environment.update(self.controller_environment)
         environment.update(
             ANSIBLE_LOCAL_TEMP=str(self.directory / "local"),
             ANSIBLE_REMOTE_TEMP=str(self.directory / "remote"),
             ANSIBLE_NOCOLOR="1",
         )
         result = subprocess.run(
-            [self.runner, "-i", "localhost,", str(playbook), "-e", f"@{variables_file}"],
+            [self.runner, "-i", "localhost,", str(playbook), "-e", f"@{variables_file}"]
+            + (["-v"] if verbose else []),
             cwd=ROOT, env=environment, capture_output=True, text=True, timeout=60,
         )
         self.assertNotIn("target-password", result.stdout + result.stderr)
         self.assertNotIn("temporary-test-token", result.stdout + result.stderr)
+        self.assertNotIn("execution-password-canary", result.stdout + result.stderr)
+        self.assertNotIn("orchestrator-test-token", result.stdout + result.stderr)
         return result
 
     def assert_token_revoked(self):
@@ -193,6 +226,7 @@ class AAPTargetTests(unittest.TestCase):
         playbook = self.directory / "deploy-preflight.yml"
         playbook.write_text(yaml.safe_dump([{
             "hosts": "localhost", "connection": "local", "gather_facts": False,
+            "vars_files": [str(ROOT / "vars/main.yml")],
             "pre_tasks": preflight,
             "tasks": [{"ansible.builtin.assert": {"that": assertions}}],
         }]))
@@ -214,6 +248,80 @@ class AAPTargetTests(unittest.TestCase):
         result = self.run_deploy_preflight(["true"])
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(self.requests, [])
+
+    def test_execution_credential_defaults_to_attached_native_credential(self):
+        self.variables.pop("orchestrator_aap_execution_username")
+        self.variables.pop("orchestrator_aap_execution_password")
+        self.controller_environment = {
+            "CONTROLLER_USERNAME": "limited-execution-user",
+            "CONTROLLER_PASSWORD": "execution-password-canary",
+            "CONTROLLER_HOST": self.variables["aap_gateway_url"],
+        }
+        result = self.run_deploy_preflight([
+            "orchestrator_aap_execution_username == 'limited-execution-user'",
+            "orchestrator_aap_execution_password != aap_admin_password",
+        ])
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.requests, [])
+
+    def test_missing_execution_credentials_never_fall_back_to_sso_admin(self):
+        for field in ("orchestrator_aap_execution_username", "orchestrator_aap_execution_password"):
+            with self.subTest(field=field):
+                original = self.variables.pop(field)
+                result = self.run_deploy_preflight(["true"])
+                self.variables[field] = original
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("SSO administrator credentials are never used", result.stdout)
+                self.assertEqual(self.requests, [])
+
+    def test_native_credential_host_must_match_selected_target(self):
+        self.controller_environment["CONTROLLER_HOST"] = "https://other.example.com"
+        result = self.run_deploy_preflight(["true"])
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("CONTROLLER_HOST", result.stdout)
+        self.assertEqual(self.requests, [])
+
+    def test_runtime_credential_is_separate_from_sso_and_reused_on_repeat(self):
+        source = yaml.safe_load((ROOT / "deploy-automation-orchestrator.yml").read_text())[0]
+        deployment = next(t for t in source["tasks"] if t["name"] == "Deploy Orchestrator on OCP")
+        integration = next(t for t in deployment["block"] if t["name"] == "Configure AAP integration")
+        selected_names = {
+            "Set up AAP as OIDC identity provider", "List existing credentials",
+            "Create AAP workflow execution credential", "Set credential ID",
+        }
+        selected = [task for task in integration["block"] if task["name"] in selected_names]
+        self.assertEqual(len(selected), 4)
+        self.variables.update(
+            orchestrator_url=self.variables["aap_gateway_url"].rstrip("/"),
+            orchestrator_aap_url=self.variables["aap_gateway_url"].rstrip("/"),
+            orchestrator_ca_path=str(self.cert), orch_token="orchestrator-test-token",
+            orch_default_project_id="test-project", orch_aap_cred_type_id="test-aap-type",
+            existing_idps={"json": {"resources": []}},
+        )
+        playbook = self.directory / "execution-credential.yml"
+        playbook.write_text(yaml.safe_dump([{
+            "hosts": "localhost", "connection": "local", "gather_facts": False,
+            "vars_files": [str(ROOT / "vars/main.yml")],
+            "tasks": selected + [{"ansible.builtin.assert": {"that": [
+                "orch_aap_credential_id == 'execution-credential-id'",
+            ]}}],
+        }]))
+        for _ in range(2):
+            result = self.run_cleanup(playbook)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(len(self.credential_payloads), 1)
+        self.assertEqual(self.credential_payloads[0]["name"], "AAP Workflow Execution")
+        self.assertEqual(self.credential_payloads[0]["inputs"], {
+            "username": "limited-execution-user", "password": "execution-password-canary",
+        })
+        self.assertEqual(self.sso_payloads[0]["admin_username"], "target-admin")
+        self.assertEqual(self.sso_payloads[0]["admin_password"], "target-password")
+
+        # A protected create remains protected even during verbose debugging.
+        self.credentials.clear()
+        self.variables.update(secure_logging=False, existing_idps={"json": {"resources": [{"name": "AAP"}]}})
+        result = self.run_cleanup(playbook, verbose=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_existing_integrations_cannot_silently_reuse_another_target(self):
         source = yaml.safe_load((ROOT / "deploy-automation-orchestrator.yml").read_text())[0]

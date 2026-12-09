@@ -1,5 +1,42 @@
 # Design decisions history
 
+## Prepare separate execution credentials (0.0.1) — 2026-12-09 CET
+
+Implemented the approved separation in source: the attached native AAP
+credential supplies the limited execution login; the existing administrator
+inputs are used separately for SSO bootstrap. Protected preflight rejects absent
+execution credentials or an attached credential for another AAP origin before
+OpenShift changes. The Orchestrator credential is created/reused as AAP Workflow
+Execution, and credential writes stay masked during verbose debugging.
+
+This adds the public repository's first tracked numeric VERSION; neither local
+nor remote release tags were found. Private companion preparation is 0.3.0.
+No operator, PostgreSQL, TLS-policy or automatic-cleanup change is included.
+
+All 23 focused and existing regression tests passed in 93.461 seconds under
+actual core 2.20.10, existing EE digest
+`sha256:e6451a10cf50ed78db85282ecbd89bce6639dafeadb185124d7b743d9f7c495b`.
+The offline container used no host mounts, external network or installation.
+An earlier host-core 2.16 run passed the 15 account/target checks, but is not
+target-runtime acceptance. The test module's explanatory docstring was updated
+after the target run; no executable test behavior changed.
+
+These are source-wiring tests, not live Orchestrator acceptance. Official 2026.8
+documentation requires an AAP Host field in the credential. The old payload
+omits it and the exact wire identifier was not established from available
+official examples. Inspect the deployed credential-type detail schema before
+completing that field and accepting a real credential POST. No speculative field
+name, live account, role grant or new Orchestrator deployment is claimed.
+
+## Retain the separate SSO cleanup job — 2026-12-09 21:03 CET
+
+The user explicitly decided to keep the separate cleanup job. Retain the
+explicit operation that removes the selected Orchestrator SSO application
+between disposable clusters. Do not remove that application automatically in
+the deployment job. This avoids extra deployment logic and keeps application
+removal an explicit action. The existing separate playbook and job remain the
+baseline; the alternative automatic-cleanup proposal is withdrawn.
+
 ## Approve a limited AAP execution account — 2026-12-09 20:52 CET
 
 The user approved a dedicated service account with Execute access only to the
