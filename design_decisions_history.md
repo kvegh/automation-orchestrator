@@ -1,5 +1,15 @@
 # Design decisions history
 
+## Approve a limited AAP execution account — 2026-12-09 20:52 CET
+
+The user approved a dedicated service account with Execute access only to the
+job templates needed by the three WF7 demonstrations. The selected account
+name belongs in the private configuration. Organization Execute and administrator
+rights were not approved for this account. Required SSO bootstrap administration
+remains separate from workflow execution. The permission grants and account
+still need implementation and live verification; this records the decision.
+It supersedes the pending service-account proposal in the earlier checkpoint.
+
 ## WF7 scope and review checkpoint — 2026-12-09 19:46 CET
 
 Reconciled the existing WF7 task record (`bead-wd-0gnz.45.29`) with the unchanged
