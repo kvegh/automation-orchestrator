@@ -2,6 +2,10 @@
 
 ## Prepare separate execution credentials (0.0.1) — 2026-12-09 CET
 
+Source preparation: `ce1f23a`; paired private account/credential preparation:
+`412478a` (0.3.0). Both are local checkpoints pending the remaining rewrite and
+backend-schema verification, not completed published WF7 delivery.
+
 Implemented the approved separation in source: the attached native AAP
 credential supplies the limited execution login; the existing administrator
 inputs are used separately for SSO bootstrap. Protected preflight rejects absent
