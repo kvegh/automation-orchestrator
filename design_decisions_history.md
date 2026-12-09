@@ -1,5 +1,37 @@
 # Design decisions history
 
+## Use ServiceNow for incident tickets — recorded 2026-12-09 22:36 CET
+
+The user selected ServiceNow for the approved incident workflow's ticket steps.
+Create an incident ticket and close it after successful repair/verification, as
+already agreed for the workflow. This resolves the ticket-system question and
+supersedes the earlier unselected-service notes. Other ticket products are not
+selected. Exact message time was unavailable; the heading records note time.
+
+This selects the system, not an implementation interface or live connection.
+Instance configuration and credentials remain protected inputs. No ServiceNow
+resource, credential, integration or ticket is created by this documentation.
+The AI provider/model remains undecided: the user requested an explanation of
+model access before selecting a service. Do not treat that clarification as a
+provider choice or ask for secret values in chat.
+
+
+## Let CloudNativePG select PostgreSQL — recorded 2026-12-09 22:34 CET
+
+The user decided: "the PG version will be chosen by the operator."
+Retain the existing Cluster definition without an explicit imageName. The
+operator selects the PostgreSQL image; do not add a PostgreSQL 15 pin. This
+resolves the database-version question and supersedes the earlier pending
+explicit-image proposal. It preserves current behavior and avoids maintaining
+a separate image selection in this installer. Operator approval/update policy
+is a separate matter and is unchanged by this decision.
+
+This is a user decision, not a new deployment result or a claim that the
+previous runtime version was verified. The historical database version remains
+unknown. No code, database migration or live configuration change is needed.
+Exact message time was not available; the heading records documentation time.
+
+
 ## Require TLS verification (0.1.0) — 2026-12-09 22:29 CET
 
 The original Q6 proposed removing the TLS opt-out entirely. The user answered

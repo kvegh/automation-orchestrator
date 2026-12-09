@@ -677,8 +677,9 @@ Use `{{ var | default('value') }}` inline in each task instead.
   The [Orchestrator 2026.8 requirements](https://docs.redhat.com/en/documentation/automation_orchestrator/2026.8/install-automation_orchestrator_system_requirements)
   specify PostgreSQL 15. The earlier claim that this deployment was unsupported
   was not established by runtime evidence; no database failure was observed.
-  Selecting an explicit PostgreSQL 15 image remains a proposal awaiting the user's
-  decision. No database image or existing cluster is changed by this correction.
+  The user decided to retain operator-selected PostgreSQL. Do not add an explicit
+  image pin. This resolves the earlier image-selection proposal; the historical
+  version remains unknown. No database image or existing cluster is changed.
 - [ ] **Switch to `ee-minimal-rhel9`.** `ee-supported-rhel9` is ~2.5GB; a minimal EE with only
       `redhat.openshift` and `kubernetes.core` baked in via `dependencies.galaxy` would be ~500MB.
       Blocked on getting gateway-compatible galaxy credentials working so collections can be

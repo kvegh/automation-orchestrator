@@ -7,7 +7,8 @@ WF7's lean rewrite is under review. The installer documented below is the
 existing implementation; the approved rewrite scope and pending decisions are
 recorded in [design decisions](design_decisions_history.md#wf7-scope-and-review-checkpoint--2026-12-09-1946-cet).
 The three new demo workflows and their final template grants are not implemented
-yet. The separate execution-credential path is prepared in source.
+yet. The separate execution-credential path is prepared in source. The incident
+workflow will use ServiceNow for tickets; its connection is not implemented yet.
 
 The approved execution policy uses a dedicated AAP service account with Execute
 access only to the templates used by those workflows. Account configuration
@@ -209,8 +210,9 @@ silently retaining the old target. Rebinding an existing Orchestrator is a separ
 
 ## Known gaps
 
-The PostgreSQL image version remains unpinned. The official 2026.8 credential
-documentation also requires an AAP Host input, which the old credential payload
+The user selected operator-managed PostgreSQL version selection. The Cluster
+keeps no explicit image pin; this is the approved behavior, not an open choice.
+The official 2026.8 credential documentation requires an AAP Host input, which the old credential payload
 does not supply. Its exact API input identifier needs verification against the
 deployed credential-type schema before credential acceptance can be claimed.
 The three WF7 workflows, final permission grants and deployed workflow tests
