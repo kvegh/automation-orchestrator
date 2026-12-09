@@ -142,25 +142,21 @@ to be right before anything else can work.
 
 `orchestrator_namespace`, `cnpg_namespace`, `orchestrator_channel`, `cnpg_channel`,
 `orchestrator_operator_name`, `cnpg_operator_name`, `orchestrator_cr_name`, `cnpg_cluster_name`,
-`cnpg_instances`, `cnpg_storage_size`, `pg_port`, `pg_ssl_mode`,
-`disable_tls_verification`, `aap_validate_certs`.
+`cnpg_instances`, `cnpg_storage_size`, `pg_port`, `pg_ssl_mode`.
 
-Deployment uses the required **Disable TLS verification** survey, default **No**.
-Only **Yes** (or its genuine native boolean representation) disables verification
-for that launch's OpenShift,
-OAuth, Orchestrator and AAP integration requests. No or omission verifies them;
-invalid values fail before network requests. HTTPS transport and secure logging
-remain enabled. The answer is never saved as a template opt-out or a Yes default
-in CaC. Old `ocp_validate_certs`, `orchestrator_validate_certs` and
-`aap_validate_certs` overrides cannot bypass a No deployment answer. Cleanup
-continues to use its separate `aap_validate_certs: true` default.
+Deployment and the separate cleanup job always verify TLS certificates. There is
+no survey opt-out. Legacy `disable_tls_verification`, `ocp_validate_certs`,
+`orchestrator_validate_certs` and `aap_validate_certs` values cannot disable
+verification. Orchestrator identity-provider and integration creation also keep
+`insecure_skip_tls_verify` false.
 
 For an OpenShift API
 signed by a cluster CA, supply its trusted PEM bundle as `ocp_ca_bundle` through protected
 launch variables. Native Kubernetes modules use a temporary CA file that is removed on
 success or failure. `orchestrator_ca_path` optionally names an existing trusted CA file
-inside the execution environment for a privately signed Orchestrator route. No certificate
-is trusted merely because it was received over an unverified connection.
+inside the execution environment for a privately signed Orchestrator route. OpenShift
+OAuth login uses system trust; `ocp_ca_bundle` applies only to Kubernetes API requests.
+No certificate is trusted merely because it was received over an unverified connection.
 
 `secure_logging` defaults to true. Authentication tasks and the complete deployment block
 protect credential bodies, generated passwords, token facts and authenticated responses.
@@ -242,7 +238,7 @@ namespace.
 
 ## Verification
 
-1. The playbook prints the route URL, admin password and PG host.
+1. Read the route URL and database host from the summary. Retrieve the administrator password through authorized OpenShift Secret access.
 2. Open the route URL and log in as `admin`.
 3. Confirm the **Log in with AAP** button is present — that means the identity provider was
    configured.
@@ -258,8 +254,9 @@ namespace.
 
 The normal imported deployment template succeeded against a newly selected
 OpenShift 4.21.42 cluster in about four minutes and 38 seconds. This run explicitly
-answered Yes to Disable TLS verification; the template and encrypted CaC default
-remain No. Its public implementation was `3f0fc60`, with decision documentation
+answered Yes to the then-supported Disable TLS verification survey; its default
+was No. Version 0.1.0 removes that option. This older successful run does not
+verify the mandatory-TLS change. Its public implementation was `3f0fc60`, with decision documentation
 at `384279f`. Native project synchronization resolved the pinned certified
 OpenShift/Kubernetes collections without another execution image.
 
@@ -644,8 +641,9 @@ the OAuth task. Play-level `module_defaults` are evaluated before any task runs,
 value works.
 
 **A cluster API can use a private CA.** Supply the trusted cluster CA through
-`ocp_ca_bundle` and leave Disable TLS verification at No. The public console and OAuth routes can
-have a different, publicly trusted certificate chain from the API.
+`ocp_ca_bundle` for Kubernetes API requests. The public console and OAuth routes can
+have a different, publicly trusted certificate chain from the API. OAuth login
+uses the execution environment's system trust.
 
 **`no_log` is mandatory on credential-bearing tasks.** AAP job events record
 `invocation.module_args.body` verbatim, including plaintext passwords. The affected tasks are the
@@ -673,13 +671,14 @@ Use `{{ var | default('value') }}` inline in each task instead.
 
 ## Known gaps / TODO
 
-- [ ] **PostgreSQL version is unpinned and almost certainly unsupported.** Red Hat requires
-      PostgreSQL 15, and the official `aapctl` CNPG template pins
-      `imageName: ghcr.io/cloudnative-pg/postgresql:15`. The `Cluster` CR in
-      `deploy-automation-orchestrator.yml` sets no `imageName`, so CloudNativePG uses whatever its
-      operator version defaults to — currently PostgreSQL 17 or newer. Add
-      `spec.imageName: ghcr.io/cloudnative-pg/postgresql:15` to the Cluster definition. Note this
-      cannot be changed in place on an existing cluster without a database migration.
+- **PostgreSQL version was not captured.** The `Cluster` definition sets no
+  `imageName`, so deployment uses CloudNativePG's default. The successful deployment
+  record confirms database health but does not state the actual PostgreSQL version.
+  The [Orchestrator 2026.8 requirements](https://docs.redhat.com/en/documentation/automation_orchestrator/2026.8/install-automation_orchestrator_system_requirements)
+  specify PostgreSQL 15. The earlier claim that this deployment was unsupported
+  was not established by runtime evidence; no database failure was observed.
+  Selecting an explicit PostgreSQL 15 image remains a proposal awaiting the user's
+  decision. No database image or existing cluster is changed by this correction.
 - [ ] **Switch to `ee-minimal-rhel9`.** `ee-supported-rhel9` is ~2.5GB; a minimal EE with only
       `redhat.openshift` and `kubernetes.core` baked in via `dependencies.galaxy` would be ~500MB.
       Blocked on getting gateway-compatible galaxy credentials working so collections can be

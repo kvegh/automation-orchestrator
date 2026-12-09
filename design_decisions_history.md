@@ -1,5 +1,41 @@
 # Design decisions history
 
+## Require TLS verification (0.1.0) — 2026-12-09 22:29 CET
+
+The original Q6 proposed removing the TLS opt-out entirely. The user answered
+Yes at 2026-12-09 00:43:41 CET (2026-12-08 23:43:41 UTC). This supersedes the older
+optional-TLS survey decision below; the earlier task note's December 8 CET date
+was imprecise. The same source writer's supported native re-review accepted this
+evidence before the change proceeded. No permission or alternate writer bypass
+was used.
+
+Deployment and the separate cleanup job now require TLS verification. The
+private companion removes the survey choice. Legacy opt-out inputs cannot
+change this policy, and Orchestrator's identity-provider/integration payloads
+set insecure_skip_tls_verify to false. Trusted CA inputs remain; OpenShift OAuth
+login still uses system trust, while the supplied cluster CA applies to Kubernetes
+API requests. No new CA installation mechanism is added.
+
+All 25 regression tests passed in 131.182 seconds in the existing offline
+Core 2.20.10 execution image, with no host mounts, network, pulls or installations.
+They cover mandatory verification, rejection of legacy opt-outs, trusted CAs,
+execution/SSO identity separation, repeat credential reuse, cleanup and secret
+masking. Both private surveys retain their password fields and omit the TLS
+choice. This is source regression evidence, not live cluster acceptance.
+
+The full WF7 rewrite, exact backend credential-host field, workflow implementation,
+role grants and deployed acceptance remain incomplete. Operator approval behavior
+is unchanged: Manual subscriptions with the selected InstallPlan approved by the
+deployment job. No exact version pin or background Automatic approval is adopted.
+
+Corrected a prior unsupported PostgreSQL inference in documentation: the existing
+deployment succeeded, but its actual database version was not recorded. Source
+uses the operator default. PostgreSQL 15 is the documented product requirement,
+not a verified historical runtime version. Selecting an explicit database image
+remains a pending proposal, not a repair for an observed failure.
+
+Implementation commit: recorded in the follow-up documentation commit.
+
 ## Prepare separate execution credentials (0.0.1) — 2026-12-09 CET
 
 Source preparation: `ce1f23a`; paired private account/credential preparation:

@@ -96,8 +96,7 @@ class DeploymentSecurityTests(unittest.TestCase):
     def integration_tasks(self):
         integration = next(t for t in self.deployment["block"] if t["name"] == "Configure AAP integration")
         names = {"Authenticate to Orchestrator API", "Set auth token", "Get local admin user info"}
-        return [self.play["pre_tasks"][0],
-                {"name": self.deployment["name"], "no_log": self.deployment.get("no_log", False),
+        return [{"name": self.deployment["name"], "no_log": self.deployment.get("no_log", False),
                  "block": [t for t in integration["block"] if t["name"] in names]}]
 
     def test_authenticated_results_and_token_facts_are_protected(self):
@@ -106,41 +105,73 @@ class DeploymentSecurityTests(unittest.TestCase):
         self.assertEqual(len(self.requests), 2)
 
     def test_untrusted_server_is_rejected_before_credentials_are_sent(self):
-        self.assertEqual(self.defaults["disable_tls_verification"], "No")
+        self.assertNotIn("disable_tls_verification", self.defaults)
         result = self.run_tasks(self.integration_tasks())
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(self.requests, [])
 
-    def test_explicit_yes_allows_a_self_signed_endpoint_and_still_masks_secrets(self):
+    def test_deprecated_opt_out_cannot_allow_an_untrusted_endpoint(self):
         for answer in ("Yes", True):
             with self.subTest(answer=answer):
                 self.requests.clear()
                 result = self.run_tasks(self.integration_tasks(), disable_tls_verification=answer)
-                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                self.assertEqual(len(self.requests), 2)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(self.requests, [])
 
     def test_native_no_boolean_still_verifies_certificates(self):
         result = self.run_tasks(self.integration_tasks(), disable_tls_verification=False)
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(self.requests, [])
 
-    def test_legacy_false_flags_cannot_bypass_the_no_answer(self):
+    def test_legacy_false_flags_cannot_disable_verification(self):
         result = self.run_tasks(self.integration_tasks(), disable_tls_verification="No",
                                 ocp_validate_certs=False, orchestrator_validate_certs=False,
                                 aap_validate_certs=False)
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(self.requests, [])
 
-    def test_missing_answer_verifies_tls_and_malformed_answers_stop_before_requests(self):
-        self.defaults.pop("disable_tls_verification")
-        result = self.run_tasks(self.integration_tasks())
+    def test_cleanup_rejects_untrusted_aap_despite_legacy_false_flag(self):
+        cleanup = yaml.safe_load((ROOT / "cleanup-aap-orchestrator.yml").read_text())[0]
+        token_request = cleanup["tasks"][0]["block"][0]
+        result = self.run_tasks(
+            [token_request], orchestrator_aap_url=f"https://localhost:{self.server.server_port}",
+            aap_admin_username="synthetic-admin", aap_admin_password=PASSWORD,
+            aap_validate_certs=False, disable_tls_verification="Yes",
+        )
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(self.requests, [])
+
+    def test_obsolete_tls_choice_values_do_not_change_trusted_connections(self):
         for answer in ("yes", "false", "", 1, 0, [], {}):
             with self.subTest(answer=answer):
-                result = self.run_tasks(self.integration_tasks(), disable_tls_verification=answer)
-                self.assertNotEqual(result.returncode, 0)
-                self.assertEqual(self.requests, [])
+                self.requests.clear()
+                result = self.run_tasks(self.integration_tasks(),
+                                        orchestrator_ca_path=str(self.cert),
+                                        disable_tls_verification=answer)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(len(self.requests), 2)
+
+    def test_all_endpoint_tasks_and_kubernetes_defaults_require_verification(self):
+        def tasks(items):
+            for task in items:
+                yield task
+                for section in ("block", "rescue", "always"):
+                    yield from tasks(task.get(section, []))
+
+        cleanup = yaml.safe_load((ROOT / "cleanup-aap-orchestrator.yml").read_text())[0]
+        endpoints = [task["ansible.builtin.uri"]
+                     for play in (self.play, cleanup)
+                     for task in tasks(play["tasks"])
+                     if "ansible.builtin.uri" in task]
+        self.assertGreater(len(endpoints), 10)
+        for endpoint in endpoints:
+            self.assertIs(endpoint["validate_certs"], True)
+            body = endpoint.get("body", {})
+            for settings in (body, body.get("configuration", {})):
+                if "insecure_skip_tls_verify" in settings:
+                    self.assertIs(settings["insecure_skip_tls_verify"], False)
+        kubernetes_defaults = self.deployment["module_defaults"]["group/kubernetes.core.k8s"]
+        self.assertIs(kubernetes_defaults["validate_certs"], True)
 
     def test_summary_never_renders_the_administrator_password(self):
         summary = next(t for t in self.deployment["block"] if t["name"] == "Display Orchestrator deployment info")

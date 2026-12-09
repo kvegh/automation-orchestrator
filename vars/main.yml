@@ -16,9 +16,7 @@ cnpg_storage_size: 10Gi
 pg_port: 5432
 pg_ssl_mode: require
 
-# This deployment-only choice must be supplied anew for each opt-out run.
-disable_tls_verification: 'No'
-aap_validate_certs: true
+# All deployment and cleanup endpoints require verified TLS.
 
 # Attach a native AAP credential for the limited runtime/discovery account.
 # SSO setup continues to use the separately supplied aap_admin_* credentials.

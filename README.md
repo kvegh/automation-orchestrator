@@ -1,7 +1,7 @@
 # Automation Orchestrator Deployment
 
-Source version **0.0.1**: limited-account preparation. The full WF7 rewrite
-and its deployed acceptance remain incomplete.
+Source version **0.1.0**: mandatory TLS verification and limited-account
+preparation. The full WF7 rewrite and its deployed acceptance remain incomplete.
 
 WF7's lean rewrite is under review. The installer documented below is the
 existing implementation; the approved rewrite scope and pending decisions are
@@ -127,16 +127,10 @@ protected, including token facts and Kubernetes Secret responses. The deployment
 does not print the generated administrator password; retrieve it through the authorized
 OpenShift Secret access described in the product documentation.
 
-The deployment survey includes a required **Disable TLS verification** choice,
-defaulting to **No**. No, or an omitted CLI answer, verifies the OpenShift API,
-OAuth, Orchestrator API and AAP integration certificates. An explicit **Yes** skips
-those certificate checks for that one deployment; HTTPS encryption and protected
-logging remain enabled. Legacy verification flags cannot silently override No.
-Never save Yes in the job template's extra variables or change the CaC default.
-Each deployment against unverified endpoints must explicitly select Yes again.
-For CLI launches, quote `disable_tls_verification: 'Yes'` in protected launch
-variables. AAP can serialize the choice as a genuine boolean; true/false retain
-the Yes/No meanings. Lowercase strings, numbers and other values are rejected.
+Deployment and the separate cleanup job always verify TLS certificates. The
+**Disable TLS verification** survey choice is removed. Legacy opt-out variables
+cannot disable verification. The OpenShift API, OAuth, Orchestrator API and AAP
+integration must present certificates trusted by the relevant client.
 
 For a cluster API signed by its own CA, supply the trusted PEM bundle as `ocp_ca_bundle`
 in the protected launch variables. The playbook writes it to a temporary execution-environment
@@ -144,7 +138,8 @@ file, passes that file to the native Kubernetes modules, and removes it on succe
 For a privately signed Orchestrator route, `orchestrator_ca_path` can name its trusted CA
 file already available inside the execution environment. Obtain CA material from the cluster
 administrator or an authenticated trusted source; never treat an unverified downloaded
-certificate as established trust.
+certificate as established trust. OpenShift OAuth login uses the execution environment's
+system trust; `ocp_ca_bundle` applies to the Kubernetes API requests only.
 
 ### Running as an AAP Job Template
 
@@ -234,7 +229,8 @@ ANSIBLE_LOCAL_TEMP=/tmp/orchestrator-ansible-local ansible-playbook --syntax-che
 The tests start local HTTPS API doubles, trust their generated test certificates,
 and run actual Ansible tasks. They check target selection, exact matching,
 cleanup failures and token revocation, plus separate SSO/execution credentials,
-credential-ID reuse, preflight rejection and protected output. They do not
+credential-ID reuse, preflight rejection, mandatory TLS verification despite
+legacy opt-out flags, trusted CA handling and protected output. They do not
 contact AAP, Orchestrator or OpenShift. These tests do not establish acceptance
 of the deployed Orchestrator credential schema or any complete WF7 workflow.
 
