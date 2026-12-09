@@ -32,6 +32,8 @@
         fail_msg: Provide a nonempty list of exact, unique OAuth application names in aap_cleanup_application_names.
 
   tasks:
+    # Native application lookup does not preserve exact/unique truthful failure
+    # behavior here. Rationale: README.md#native-modules-and-necessary-direct-calls.
     - name: Remove only the requested applications from the selected AAP
       block:
         - name: Obtain a temporary write token from the selected AAP Gateway

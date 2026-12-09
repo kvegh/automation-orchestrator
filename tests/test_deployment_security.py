@@ -1,5 +1,6 @@
 """Run the real deployment's sensitive tasks against a local TLS double."""
 
+import base64
 import json
 import os
 from pathlib import Path
@@ -97,6 +98,7 @@ class DeploymentSecurityTests(unittest.TestCase):
         integration = next(t for t in self.deployment["block"] if t["name"] == "Configure AAP integration")
         names = {"Authenticate to Orchestrator API", "Set auth token", "Get local admin user info"}
         return [{"name": self.deployment["name"], "no_log": self.deployment.get("no_log", False),
+                 "module_defaults": integration["module_defaults"],
                  "block": [t for t in integration["block"] if t["name"] in names]}]
 
     def test_authenticated_results_and_token_facts_are_protected(self):
@@ -152,17 +154,18 @@ class DeploymentSecurityTests(unittest.TestCase):
                 self.assertEqual(len(self.requests), 2)
 
     def test_all_endpoint_tasks_and_kubernetes_defaults_require_verification(self):
-        def tasks(items):
+        def endpoint_arguments(items, inherited=None):
             for task in items:
-                yield task
+                defaults = dict(inherited or {})
+                defaults.update(task.get("module_defaults", {}).get("ansible.builtin.uri", {}))
+                if "ansible.builtin.uri" in task:
+                    yield dict(defaults, **task["ansible.builtin.uri"])
                 for section in ("block", "rescue", "always"):
-                    yield from tasks(task.get(section, []))
+                    yield from endpoint_arguments(task.get(section, []), defaults)
 
         cleanup = yaml.safe_load((ROOT / "cleanup-aap-orchestrator.yml").read_text())[0]
-        endpoints = [task["ansible.builtin.uri"]
-                     for play in (self.play, cleanup)
-                     for task in tasks(play["tasks"])
-                     if "ansible.builtin.uri" in task]
+        endpoints = [endpoint for play in (self.play, cleanup)
+                     for endpoint in endpoint_arguments(play["tasks"])]
         self.assertGreater(len(endpoints), 10)
         for endpoint in endpoints:
             self.assertIs(endpoint["validate_certs"], True)
@@ -172,6 +175,12 @@ class DeploymentSecurityTests(unittest.TestCase):
                     self.assertIs(settings["insecure_skip_tls_verify"], False)
         kubernetes_defaults = self.deployment["module_defaults"]["group/kubernetes.core.k8s"]
         self.assertIs(kubernetes_defaults["validate_certs"], True)
+        authentication = next(task for task in self.deployment["block"]
+                              if "redhat.openshift.openshift_auth" in task)
+        self.assertIs(authentication["redhat.openshift.openshift_auth"]["validate_certs"], True)
+        self.assertIs(authentication["no_log"], True)
+        self.assertEqual(kubernetes_defaults["api_key"],
+                         "{{ " + authentication["register"] + ".openshift_auth.api_key }}")
 
     def test_summary_never_renders_the_administrator_password(self):
         summary = next(t for t in self.deployment["block"] if t["name"] == "Display Orchestrator deployment info")
@@ -179,13 +188,44 @@ class DeploymentSecurityTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_supplied_ca_file_is_removed_after_a_deployment_failure(self):
-        prepare = next(t for t in self.play["tasks"]
+        prepare = next(t for t in self.deployment["block"]
                        if t["name"] == "Prepare an explicitly supplied OpenShift API CA bundle")
-        tasks = [prepare, {"block": [{"ansible.builtin.fail": {"msg": "synthetic deployment failure"}}],
-                           "always": self.deployment["always"]}]
+        tasks = [{"block": [prepare, {"ansible.builtin.fail": {"msg": "synthetic deployment failure"}}],
+                  "always": self.deployment["always"]}]
         result = self.run_tasks(tasks, ocp_ca_bundle=self.cert.read_text())
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(list((self.directory / "ca").iterdir()), [])
+
+    def test_temporary_ca_is_removed_when_preparation_fails(self):
+        prepare = next(t for t in self.deployment["block"]
+                       if t["name"] == "Prepare an explicitly supplied OpenShift API CA bundle")
+        interrupted = dict(prepare, block=[prepare["block"][0], {
+            "ansible.builtin.fail": {"msg": "synthetic preparation failure"},
+        }])
+        result = self.run_tasks([{"block": [interrupted], "always": self.deployment["always"]}],
+                                ocp_ca_bundle=self.cert.read_text())
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(list((self.directory / "ca").iterdir()), [])
+
+    def test_secret_password_selection_preserves_existing_values(self):
+        source = yaml.safe_load((ROOT / "tasks/ensure-secret.yml").read_text())
+        select_password = source[1]
+        definition = source[2]["redhat.openshift.k8s"]["definition"]
+        for existing in ([], [{"data": {"password": base64.b64encode(PASSWORD.encode()).decode()}}]):
+            with self.subTest(existing=bool(existing)):
+                checks = ["secret_definition.stringData.username == 'synthetic-db-user'"]
+                checks.append("selected_password == expected_password" if existing else
+                              "selected_password is match('^[a-zA-Z0-9]{32}$')")
+                checks.append("secret_definition.stringData.password == selected_password")
+                result = self.run_tasks([{"no_log": True, "block": [
+                    select_password,
+                    {"ansible.builtin.set_fact": {"secret_definition": definition}},
+                    {"ansible.builtin.assert": {"that": checks}},
+                ]}], orchestrator_secret={
+                    "name": "synthetic-db-secret", "password_variable": "selected_password",
+                    "fields": {"username": "synthetic-db-user"},
+                }, orchestrator_existing_secret={"resources": existing}, expected_password=PASSWORD)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
 if __name__ == "__main__":

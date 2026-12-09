@@ -1,5 +1,92 @@
 # Design decisions history
 
+## Lean installer and native CaC source — recorded 2026-12-09 22:53 CET
+
+The implementation follows the approved KISS baseline. Reuse the two native YAML
+sequences that actually repeat: OLM installation for two operators and existing
+Secret password reuse for three Secrets. Use native readiness waits; remove the
+redundant cluster/catalog preflight and unused Route read. Share protected URI
+TLS defaults and avoid re-authentication when the administrator email is already
+correct. CA-file cleanup now also covers preparation failures. Keep Manual
+InstallPlan behavior, operator-selected PostgreSQL, separate cleanup and account
+separation unchanged.
+
+Removed the unused standalone Hub-sync playbook and duplicate local EE inputs;
+the receiving AAP's supplied EE and native project requirements remain the runtime
+path. Automatic approval review rejected the bundled attempt to remove the old
+encrypted runtime Vault because its recoverable configuration lacked explicit
+deletion scope. That artifact remains byte-preserved; only the distinct unused
+plaintext/code files were removed after a separate accepted review. The private
+legacy capture also remains. No rejected action was retried through another
+method.
+
+Private CaC retains the established configuration/content importer style. Remove
+one unused registry declaration and seven neutral export-default fields per job,
+preserving all explicit security/launch settings and surveys. Restoring the pinned
+role defaults reproduces the previous definitions. This does not reset unrelated
+existing drift or delete a live registry credential.
+
+The final 27 regressions passed in 108.311 seconds, exit 0, after certified
+native authentication was selected, under the existing offline
+Core 2.20.10 image (Python 3.12.15, Jinja 3.1.6). No network, host mounts, pulls,
+installations or Vault inputs were used. New checks cover password selection and
+CA preparation/cleanup failures. YAML/Python parsing and whitespace checks passed.
+These are local fixture checks, not a deployed-installer or business-workflow
+acceptance result. The ordinary ansible-lint executable is unusable in its
+installed Python environment (No module named ansible); no tools were installed
+or altered, and strict target lint/APME coverage is not claimed. Formal project
+review remains separate and deferred.
+
+Certified-first verification resolved the authentication choice: accessible
+certified Hub metadata identifies the exact 6.0.0 authentication-module hash
+`cfc41bc1a943ebedcb654ffe8f8375b266f59c696307ca1c882c1fc1d8aca85e`.
+The public upstream 6.0.0 source, with only its documented downstream namespace
+substitutions, matches it exactly. The certified module replaces the custom
+OAuth request/token regex and uses already-present Python dependencies. A supplied
+CA bundle must now trust both API discovery and OAuth endpoint chains; no CA
+store or new credential source is installed. Earlier artifact inspection reached
+a 302 then a 403 content response; that ACL was not retried or bypassed. The
+separate accessible metadata/public-source proof established the module choice.
+
+Added the small native `tests/verify_deployment.yml` for actual deployed login,
+authenticated identity and credential-type reads. It passed syntax checking in
+the same target Core 2.20.10 image (exit 0), but has not run against a live instance.
+No business workflow, full browser SSO or AAP execution result is claimed.
+The installer keeps the existing profile API contract; the test uses the separately
+documented authentication identity endpoint, without a speculative fallback.
+
+Removed the unused secure_logging survey choice after confirming no production
+task reads it. Sensitive output remains protected unconditionally. Parsed YAML
+comparison confirms this removal preserves every other survey field, including
+both password questions. This is separate from the seven neutral defaults.
+
+The backend credential-host field and actual new module execution remain live
+verification gaps. No live target/account/role configuration is claimed.
+Implementation references will be recorded after the source commits.
+
+
+## Defer demo workflow deployment; continue the lean installer — recorded 2026-12-09 22:46 CET
+
+The user deferred deployment of the three Orchestrator demo workflows, then
+explicitly authorized starting the lean deployment Ansible rewrite. Workflow
+AI/ticket connections, their exact template grants and deployed workflow tests
+are deferred with that work. The AI provider/model remains undecided and is not
+an installer blocker. ServiceNow remains selected for incident tickets.
+
+The installer decisions are settled: disposable external OpenShift, separately
+launched deployment template, protected cluster launch inputs, verified TLS,
+limited execution identity, operator-selected PostgreSQL and separate SSO cleanup.
+Keep the existing stable subscriptions with Manual, deployment-time InstallPlan
+approval; exact version pinning is not adopted. Live verification needs a target
+later and does not prevent source preparation now.
+
+The user also required the established CaC style used by the other rewritten
+projects and reiterated KISS, clarity, readability, necessity and certified then
+community then direct implementation. Apply the existing native CaC/importer
+pattern; do not introduce a new configuration architecture or framework.
+These are scope decisions and ongoing source work, not completed live delivery.
+
+
 ## Use ServiceNow for incident tickets — recorded 2026-12-09 22:36 CET
 
 The user selected ServiceNow for the approved incident workflow's ticket steps.

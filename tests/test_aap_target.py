@@ -302,9 +302,10 @@ class AAPTargetTests(unittest.TestCase):
         playbook.write_text(yaml.safe_dump([{
             "hosts": "localhost", "connection": "local", "gather_facts": False,
             "vars_files": [str(ROOT / "vars/main.yml")],
-            "tasks": selected + [{"ansible.builtin.assert": {"that": [
+            "tasks": [{"no_log": True, "module_defaults": integration["module_defaults"],
+                       "block": selected + [{"ansible.builtin.assert": {"that": [
                 "orch_aap_credential_id == 'execution-credential-id'",
-            ]}}],
+            ]}}]}],
         }]))
         for _ in range(2):
             result = self.run_cleanup(playbook)

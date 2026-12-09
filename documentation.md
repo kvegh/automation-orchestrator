@@ -3,7 +3,8 @@
 Deploys Red Hat Ansible Automation Orchestrator on OpenShift via OLM, with CloudNativePG for
 PostgreSQL and AAP wired in as an OIDC identity provider and an automation integration.
 
-Everything here describes the deployment **as built**. The original design plan is in
+Current instructions describe the installer source; dated validation and API
+receipts retain their historical scope. Updated-source live acceptance is pending. The original design plan is in
 [PLAN.md](PLAN.md) — it is a historical planning artifact and several of its decisions were
 superseded during implementation. This file is the current truth.
 
@@ -111,7 +112,7 @@ via the OCP OAuth `openshift-challenging-client` flow.
 | `aap_gateway_url` | HTTPS origin reachable and resolvable from OpenShift. Supply together with both credentials; omit or empty all three for standalone deployment. No repository default selects a target. |
 | `aap_admin_username` | Explicit username on the selected target; no admin username default. |
 | `aap_admin_password` | Password on the selected target; use a password survey, secret credential injection, or an explicitly loaded encrypted variables file. |
-| `aap_validate_certs` | Defaults to `true`, for AAP integration and cleanup. Ensure both the execution environment and Orchestrator pods trust the target certificate. |
+| TLS verification | Mandatory for deployment and cleanup. Legacy opt-out variables are ignored; both the EE and Orchestrator must trust the selected AAP. |
 | `aap_ca_path` | Optional trusted CA PEM file for cleanup requests; does not configure pod trust. |
 | `aap_cleanup_application_names` | Cleanup only: nonempty list of exact, unique OAuth application names, or a YAML/JSON list entered in a survey textarea. Duplicate server-side names cause failure before any application deletion. |
 
@@ -135,8 +136,8 @@ does not follow that convention — a different API hostname, a non-6443 port, a
 will produce a wrong route host and the deployment will come up unreachable rather than failing
 loudly. Set `orchestrator_route_host` explicitly as an extra var to bypass the derivation.
 
-The same derivation builds the OAuth endpoint (`https://oauth-openshift.apps.<domain>`), so it has
-to be right before anything else can work.
+The native authentication module discovers OAuth from the cluster API. Route
+hostname derivation configures the Orchestrator ingress only.
 
 ### Non-secret defaults (`vars/main.yml`)
 
@@ -155,14 +156,16 @@ signed by a cluster CA, supply its trusted PEM bundle as `ocp_ca_bundle` through
 launch variables. Native Kubernetes modules use a temporary CA file that is removed on
 success or failure. `orchestrator_ca_path` optionally names an existing trusted CA file
 inside the execution environment for a privately signed Orchestrator route. OpenShift
-OAuth login uses system trust; `ocp_ca_bundle` applies only to Kubernetes API requests.
+The same bundle is passed to native authentication and Kubernetes requests and
+must trust both the API and discovered OAuth endpoint chains. Without a bundle,
+those requests use system trust.
 No certificate is trusted merely because it was received over an unverified connection.
 
-`secure_logging` defaults to true. Authentication tasks and the complete deployment block
-protect credential bodies, generated passwords, token facts and authenticated responses.
-The summary contains no generated administrator password. Turning secure logging off is
-an explicit diagnostic override that can expose credentials in AAP events; use synthetic
-inputs for that mode, and keep it enabled for real deployments.
+Authentication tasks and the deployment block always protect credential bodies,
+generated passwords, token facts and authenticated responses. The summary contains
+no generated administrator password. The unused secure_logging survey switch is
+removed; legacy values cannot disable these protections. Any necessary protected
+debugging requires a deliberate source change followed by restoration.
 
 ---
 
@@ -170,31 +173,17 @@ inputs for that mode, and keep it enabled for real deployments.
 
 `deploy-automation-orchestrator.yml`, single play against `localhost`, in this order:
 
-1. **Validate and authenticate** — assert `ocp_api_url` / `ocp_admin_password` are set, derive the
-   apps domain and route host, obtain an OCP API token via the OAuth flow.
-2. **Preflight** — assert OCP >= 4.14, assert both CatalogSources exist.
-3. **CloudNativePG operator** — namespace, OperatorGroup, Subscription (`certified-operators`,
-   channel `stable-v1`, Manual approval), approve the InstallPlan, wait for the deployment.
-4. **Orchestrator namespace and secrets** — create the namespace; for each of
-   `orchestrator-pg-credentials`, `temporal-pg-credentials` and `orchestrator-admin-password`,
-   check whether the secret exists, generate a 32-character password only if it does not, and
-   create it. On a re-run the existing passwords are read back instead.
-5. **CloudNativePG Cluster** — create `orchestrator-pg` with `max_connections=200`, bootstrap the
-   `orchestrator` database and create `temporal` / `temporal_visibility` plus the `temporal_user`
-   role via `postInitApplicationSQL`. Wait for ready instances.
-6. **Orchestrator operator** — OperatorGroup, Subscription (`redhat-operators`, channel `stable`,
-   Manual approval), approve the InstallPlan, wait for the controller-manager deployment.
-7. **AutomationOrchestrator CR** — point it at the CNPG service, the two database secrets, the
-   derived route host and the generated admin password secret. Wait for `Ready=True`.
-8. **Output** — print the route URL, admin user, admin password and PG host.
-9. **AAP integration** (only when explicit AAP inputs have been validated) — authenticate to the Orchestrator
-   API, change the local admin's email, re-authenticate, configure AAP as an OIDC identity
-   provider via `setup_aap_oidc`, create the AAP health-check credential, create the AAP
-   integration.
-
-Note that the plan document describes a different ordering for steps 3–6. The order above is what
-the playbook actually does and what works: the CNPG operator has to exist before its `Cluster` CR
-can be admitted, and the secrets have to exist before the cluster bootstraps.
+1. Validate launch inputs and derive the requested ingress hostname.
+2. Prepare any trusted CA bundle and authenticate with certified OpenShift auth.
+3. Reuse one OLM sequence for CloudNativePG and Orchestrator: create namespaces,
+   groups and Manual subscriptions, approve each current InstallPlan and wait.
+4. Read/reuse the three existing password Secrets; generate/create only missing ones.
+5. Create CloudNativePG with the existing databases and operator-selected image;
+   wait for Ready through the Kubernetes module.
+6. Create the Orchestrator custom resource and wait for Ready.
+7. Print the route and database host, with no administrator password.
+8. Optionally configure SSO and the separate AAP execution credential/integration.
+9. Remove any temporary CA file on success or failure.
 
 ### Why the admin email gets changed
 
@@ -203,12 +192,10 @@ has the same email, OIDC login fails with *"This email is already associated wit
 account"* and SSO is dead. The playbook PATCHes the local admin to
 `local-admin@orchestrator.internal` before setting up the identity provider.
 
-Changing the email invalidates the current JWT — the token's email claim no longer matches the
-user record, and every subsequent call returns `TOKEN_STALE`. The playbook therefore
-re-authenticates immediately afterwards, and that re-auth is **unconditional**:
-`ansible.builtin.uri` always reports `changed: false` for a PATCH, so a `when: ... is changed`
-guard never fires. Guarding it looks correct on a re-run (where the email is already right) and
-breaks every fresh deployment.
+Changing the email can invalidate the JWT. Email update and immediate
+re-authentication share the same explicit condition: run both when the stored
+email differs; skip both when it is already correct. Do not rely on URI PATCH
+changed status to decide whether authentication must be refreshed.
 
 ---
 
@@ -362,7 +349,6 @@ the cleanup playbook exists to remove.
 |---|---|
 | `deploy-automation-orchestrator.yml` | Main playbook — operators, PostgreSQL, CR, AAP integration |
 | `cleanup-aap-orchestrator.yml` | Removes Orchestrator OAuth2 apps from AAP (run between clusters) |
-| `sync-collections.yml` | Retained historical Hub preparation playbook; not launched by this deployment. Required certified versions are already available in the receiving Hub. |
 | `vars/main.yml` | Non-secret defaults |
 | `vars/vault.yml` | Legacy encrypted inputs; not loaded by either deployment or cleanup |
 | `vars/vault.yml.example` | Optional launch-input template — copy outside the checkout and encrypt |
@@ -370,8 +356,6 @@ the cleanup playbook exists to remove.
 | `tests/test_aap_target.py` | Local HTTPS behavior tests |
 | `design_decisions_history.md` | Decision rationale and implementation commit references |
 | `collections/requirements.yml` | Pinned native AAP project dependencies from the receiving Hub |
-| `execution-environment/requirements.yml` | Matching optional builder/sync input, see below |
-| `execution-environment/execution-environment.yml` | EE base image reference |
 | `PLAN.md` | Original design plan (historical) |
 | `PROMPT.md` | The implementation prompt used to build this |
 | `documentation.md` | This file |
@@ -390,17 +374,18 @@ approved shared Core 2.20 image supplies Python dependencies, and the receiving
 Hub now supplies the collections. A local syntax check exposed the missing
 collection group before deployment. No new image or credential is needed.
 
-`execution-environment/requirements.yml` remains an aligned optional builder/sync
-input. It does not replace native AAP project requirements. The old local builder
-configuration is retained as historical setup, not run by this deployment.
+The unused local EE definition, duplicate collection requirements and standalone
+Hub-sync playbook have been removed. Normal project sync and the receiving AAP's
+supplied EE are the single runtime path. The historical encrypted runtime Vault
+is retained without loading it. Historical plans record the older setup.
 
 ## Running it
 
 ### As an AAP job template (the intended path)
 
 1. **Project** — point at this repo, enable `scm_update_on_launch` so the playbook is always current.
-2. **Execution environment** — `ee-supported-rhel9:latest`, pull policy `Never`, image already in
-   AAP's podman storage.
+2. **Execution environment** — the receiving AAP's approved Core 2.20 environment
+   with the Kubernetes Python client and jsonpatch; this project does not build an image.
 3. **Inventory** — one `localhost` host with `ansible_connection: local`. The play also sets
    `connection: local`, so any inventory works.
 4. **Job template** — project + EE + inventory + `deploy-automation-orchestrator.yml`.
@@ -426,44 +411,27 @@ Requires `redhat.openshift`, `kubernetes.core` and the `kubernetes` Python libra
 
 ---
 
-## Key decisions (as built)
+## Current implementation decisions
 
-1. **Pure Ansible, no `oc` CLI, no shell, no manual UI steps.** The playbook has to be runnable as
-   an AAP job template.
-2. **`redhat.openshift.k8s` for mutations, `kubernetes.core.k8s_info` for queries.**
-   `redhat.openshift` has no `k8s_info` module.
-3. **Raw OLM rather than `aapctl`.** Red Hat's documented install path is the `aapctl` CLI, which
-   would violate the no-CLI constraint. Installing the Subscriptions directly produces the same
-   operators.
-4. **Stock `ee-supported-rhel9`, no custom EE build.** AAP 2.7 gateway authentication prevents
-   `ansible-galaxy` from pulling collections from PAH during project sync, so the collections have
-   to be in the image. `ee-supported-rhel9` (~2.5GB) already has them. The plan originally called
-   for a custom `ee-minimal-rhel9` build (~500MB) plus a PAH sync; that was abandoned.
-5. **CloudNativePG for PostgreSQL** rather than an external database. Demo-appropriate only — Red
-   Hat does not support CNPG.
-6. **`setup_aap_oidc` rather than manual OAuth app creation.** The plan originally called for
-   creating an OAuth application and a limited service account on AAP via `ansible.platform` and
-   handing Orchestrator only a client ID and secret. The Orchestrator API turned out to expose a
-   single endpoint that does the whole thing, so AAP admin credentials are passed once,
-   transiently, and are not stored by Orchestrator. `ansible.platform` ended up unused.
-7. **AAP admin credentials *are* stored** in Orchestrator's own credential store (encrypted at
-   rest) for the integration health check. They come from explicit launch inputs.
-8. **No secrets in git in plaintext.** AAP credentials come from explicit protected launch inputs; OCP
-   credentials come from the survey; the OCP token is obtained at runtime; PostgreSQL and
-   Orchestrator admin passwords are generated at runtime and live only in K8s secrets.
-9. **No separate subscription manifest.** The Orchestrator operator is published in the
-   `redhat-operators` catalog, which the cluster's own pull secret already covers, and the AAP
-   subscription includes the Orchestrator entitlement. Nothing extra has to be uploaded.
-10. **S3 file storage skipped.** With `spec.fileStorage` omitted, file uploads return HTTP 503.
-    Not needed for the demo.
-11. **LLM provider integration deferred.**
+- Use native Ansible with certified OpenShift authentication/resource modules
+  and pinned Kubernetes queries; no `oc`, shell or custom runtime helpers.
+- Install through OLM on a disposable external cluster, using the existing
+  Manual subscription/deployment-time approval behavior.
+- Let CloudNativePG select its PostgreSQL image. Retain the single-instance demo
+  topology and its existing database bootstrap.
+- Use the receiving AAP's supplied Core 2.20 EE and normal project requirements.
+- Keep SSO administrator inputs separate from limited workflow-execution inputs.
+  The private companion owns the account and protected credential material.
+- Require verified TLS and preserve explicit target checks and exact cleanup.
+- Keep cleanup as a separate job; demo workflow deployment remains deferred.
 
 ---
 
-## Orchestrator REST API reference (reverse-engineered)
+## Orchestrator REST API reference (historical contract)
 
-The Orchestrator REST API is underdocumented — the official guide shows UI field labels, not JSON
-bodies. The API is Pydantic v2 with `extra="forbid"`, so any unknown field is rejected outright.
+The examples below record the older verified backend contract. Current official
+2026.8 API documentation also exists; confirm the target schema before extending
+these payloads or claiming current backend acceptance. The API is Pydantic v2 with `extra="forbid"`, so any unknown field is rejected outright.
 These schemas were recovered by reading the source inside the backend pod, at
 `/opt/app-root/src/src/syntara/`.
 
@@ -632,22 +600,18 @@ redirect to `kubernetes.core` action plugins and `module_defaults` resolves by a
 
 **`module_defaults` must be block-level, not play-level.** The OCP API token is created mid-play by
 the OAuth task. Play-level `module_defaults` are evaluated before any task runs, so
-`api_key: "{{ ocp_api_token }}"` raises an undefined-variable error. Wrap the k8s tasks in a
+`api_key: "{{ orchestrator_ocp_auth.openshift_auth.api_key }}"` raises an undefined-variable error. Wrap the k8s tasks in a
 `block:` and put `module_defaults` on the block.
 
-**The OCP OAuth flow needs `X-CSRF-Token`.** Without the header, OCP 4.21+ answers the
-`openshift-challenging-client` request with `401` and
-*"A non-empty X-CSRF-Token header is required to receive basic-auth challenges"*. Any non-empty
-value works.
-
-**A cluster API can use a private CA.** Supply the trusted cluster CA through
-`ocp_ca_bundle` for Kubernetes API requests. The public console and OAuth routes can
-have a different, publicly trusted certificate chain from the API. OAuth login
-uses the execution environment's system trust.
+**Certified authentication handles discovery and CSRF.** The pinned 6.0.0
+module sends the challenging-client CSRF header and honors TLS verification.
+A supplied `ocp_ca_bundle` must trust both API discovery and the OAuth route;
+otherwise system trust is used. It is not necessary to hand-code the OAuth URL
+or parse a token from a redirect.
 
 **`no_log` is mandatory on credential-bearing tasks.** AAP job events record
 `invocation.module_args.body` verbatim, including plaintext passwords. The affected tasks are the
-OCP OAuth request and token extraction, Orchestrator login and re-login, `setup_aap_oidc`, and
+certified OCP authentication, Orchestrator login and re-login, `setup_aap_oidc`, and
 credential creation. Authentication and the entire deployment block use protected logging
 by default, also covering registered token facts and Kubernetes Secret responses.
 
@@ -680,11 +644,6 @@ Use `{{ var | default('value') }}` inline in each task instead.
   The user decided to retain operator-selected PostgreSQL. Do not add an explicit
   image pin. This resolves the earlier image-selection proposal; the historical
   version remains unknown. No database image or existing cluster is changed.
-- [ ] **Switch to `ee-minimal-rhel9`.** `ee-supported-rhel9` is ~2.5GB; a minimal EE with only
-      `redhat.openshift` and `kubernetes.core` baked in via `dependencies.galaxy` would be ~500MB.
-      Blocked on getting gateway-compatible galaxy credentials working so collections can be
-      pulled from PAH. Both `execution-environment/requirements.yml` and `sync-collections.yml` are kept
-      ready for this; the EE definition already has the change staged as comments.
 - [ ] **Route-host derivation is silent on failure.** A cluster that does not match the
       demo.redhat.com URL convention yields a wrong hostname and an unreachable deployment rather
       than an error. Consider asserting that `ocp_api_url` matches

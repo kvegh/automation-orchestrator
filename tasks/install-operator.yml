@@ -1,0 +1,62 @@
+---
+# The two selected operators use the same OLM lifecycle, with their existing
+# namespaces, catalogs and channels. Manual approval is intentional on reruns.
+- name: Create the operator namespace, group and Manual subscription
+  redhat.openshift.k8s:
+    definition:
+      - apiVersion: v1
+        kind: Namespace
+        metadata:
+          name: "{{ orchestrator_operator.namespace }}"
+      - apiVersion: operators.coreos.com/v1
+        kind: OperatorGroup
+        metadata:
+          name: "{{ orchestrator_operator.group_name | default(orchestrator_operator.name) }}"
+          namespace: "{{ orchestrator_operator.namespace }}"
+        spec: {}
+      - apiVersion: operators.coreos.com/v1alpha1
+        kind: Subscription
+        metadata:
+          name: "{{ orchestrator_operator.name }}"
+          namespace: "{{ orchestrator_operator.namespace }}"
+        spec:
+          channel: "{{ orchestrator_operator.channel }}"
+          name: "{{ orchestrator_operator.name }}"
+          source: "{{ orchestrator_operator.catalog }}"
+          sourceNamespace: openshift-marketplace
+          installPlanApproval: Manual
+
+- name: Wait for the subscription to reference its InstallPlan
+  kubernetes.core.k8s_info:
+    api_version: operators.coreos.com/v1alpha1
+    kind: Subscription
+    name: "{{ orchestrator_operator.name }}"
+    namespace: "{{ orchestrator_operator.namespace }}"
+  register: orchestrator_subscription
+  until: >-
+    orchestrator_subscription.resources | length > 0 and
+    orchestrator_subscription.resources[0].status.installPlanRef is defined
+  retries: 30
+  delay: 10
+
+- name: Approve the subscription's current InstallPlan
+  redhat.openshift.k8s:
+    api_version: operators.coreos.com/v1alpha1
+    kind: InstallPlan
+    name: "{{ orchestrator_subscription.resources[0].status.installPlanRef.name }}"
+    namespace: "{{ orchestrator_operator.namespace }}"
+    definition:
+      spec:
+        approved: true
+    merge_type: merge
+
+- name: Wait for the operator Deployment to become ready
+  kubernetes.core.k8s_info:
+    api_version: apps/v1
+    kind: Deployment
+    name: "{{ orchestrator_operator.deployment_name | default(omit) }}"
+    namespace: "{{ orchestrator_operator.namespace }}"
+    label_selectors: "{{ orchestrator_operator.deployment_labels | default(omit) }}"
+    wait: true
+    wait_sleep: 10
+    wait_timeout: 600

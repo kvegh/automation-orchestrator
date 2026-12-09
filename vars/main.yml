@@ -33,9 +33,9 @@ orchestrator_aap_execution_password: "{{ lookup('ansible.builtin.env', 'CONTROLL
 #                                   # ocp_api_url assuming the demo.redhat.com URL convention
 #                                   # (https://api.<cluster>.<domain>:6443). Set explicitly on
 #                                   # clusters that do not follow it.
-# secure_logging: false             # disables no_log on credential tasks, for debugging only
+# Credential-bearing tasks always protect their output.
 #
-# ocp_api_token is obtained at runtime via the OCP OAuth flow -- never set it here.
+# OpenShift authentication obtains its token at runtime; no token input is needed.
 
 # AAP integration -- supply together at launch, omit all three for standalone deployment.
 # aap_gateway_url: "https://aap.example.com"

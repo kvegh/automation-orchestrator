@@ -1,0 +1,87 @@
+---
+# Check a deployed instance through the documented Orchestrator 2026.8 API.
+# The declared certified collections manage OpenShift, not this application API.
+# Login creates a session; subsequent requests only read application data.
+# This does not exercise browser SSO, AAP job execution or demo workflows.
+- name: Verify deployed Automation Orchestrator functionality
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    orchestrator_verify_url: "{{ orchestrator_url | regex_replace('/+$', '') }}"
+  module_defaults:
+    ansible.builtin.uri:
+      validate_certs: true
+      ca_path: "{{ orchestrator_ca_path | default(omit) }}"
+      follow_redirects: none
+      status_code: [200]
+  tasks:
+    - name: Require an explicit HTTPS target and protected administrator password
+      ansible.builtin.assert:
+        that:
+          - orchestrator_url is defined
+          - orchestrator_url is string
+          - orchestrator_url is match('^https://[^/?#@]+/?$')
+          - orchestrator_admin_password is defined
+          - orchestrator_admin_password is string
+          - orchestrator_admin_password | length > 0
+        fail_msg: Supply the deployed HTTPS origin and its protected administrator password.
+        quiet: true
+      no_log: true
+
+    - name: Authenticate to the deployed Orchestrator API
+      ansible.builtin.uri:
+        url: "{{ orchestrator_verify_url }}/api/v1/auth/login"
+        method: POST
+        body_format: json
+        body:
+          username: admin
+          password: "{{ orchestrator_admin_password }}"
+      register: orchestrator_verify_login
+      no_log: true
+
+    # This documented JWT identity read is separate from the installer's
+    # /users/me profile operation; no legacy-route fallback is attempted.
+    - name: Read the authenticated administrator identity
+      ansible.builtin.uri:
+        url: "{{ orchestrator_verify_url }}/api/v1/auth/me"
+        method: GET
+        headers:
+          Authorization: "Bearer {{ orchestrator_verify_login.json.access_token }}"
+      register: orchestrator_verify_identity
+      no_log: true
+
+    - name: Require the expected administrator identity
+      ansible.builtin.assert:
+        that:
+          - orchestrator_verify_identity.json.username == 'admin'
+          - orchestrator_verify_identity.json.id is string
+          - orchestrator_verify_identity.json.id | length > 0
+        fail_msg: The API did not return the expected administrator identity.
+        quiet: true
+      no_log: true
+
+    - name: Read managed credential types through the authenticated application API
+      ansible.builtin.uri:
+        url: "{{ orchestrator_verify_url }}/api/v1/credential_types"
+        method: GET
+        headers:
+          Authorization: "Bearer {{ orchestrator_verify_login.json.access_token }}"
+      register: orchestrator_verify_credential_types
+      no_log: true
+
+    # Match the resources envelope already consumed by the installer.
+    - name: Require readable managed credential types
+      ansible.builtin.assert:
+        that:
+          - orchestrator_verify_credential_types.json.resources is sequence
+          - orchestrator_verify_credential_types.json.resources is not string
+          - orchestrator_verify_credential_types.json.resources is not mapping
+          - orchestrator_verify_credential_types.json.resources | length > 0
+        fail_msg: The authenticated credential-type read returned no resource list.
+        quiet: true
+      no_log: true
+
+    - name: Report the verified application functionality
+      ansible.builtin.debug:
+        msg: "PASS: Orchestrator login, administrator identity and credential-type reads."

@@ -1,14 +1,15 @@
 # Automation Orchestrator Deployment
 
-Source version **0.1.0**: mandatory TLS verification and limited-account
-preparation. The full WF7 rewrite and its deployed acceptance remain incomplete.
+Source version **0.2.0**: lean installer source, verified TLS and separate AAP
+execution credentials. Updated-source live acceptance remains incomplete.
 
-WF7's lean rewrite is under review. The installer documented below is the
-existing implementation; the approved rewrite scope and pending decisions are
-recorded in [design decisions](design_decisions_history.md#wf7-scope-and-review-checkpoint--2026-12-09-1946-cet).
-The three new demo workflows and their final template grants are not implemented
-yet. The separate execution-credential path is prepared in source. The incident
-workflow will use ServiceNow for tickets; its connection is not implemented yet.
+The installer reuses native YAML tasks for operator installation and stable
+passwords, waits through the Kubernetes modules, and uses the receiving AAP's
+supplied runtime. Scope decisions and verification gaps are recorded in [design decisions](design_decisions_history.md#wf7-scope-and-review-checkpoint--2026-12-09-1946-cet).
+Deployment of the three demo workflows, their AI/ticket connections and final
+template grants is deferred by the user. ServiceNow remains selected for incident
+tickets; the AI provider/model is undecided. These choices do not block the
+installer rewrite. The separate execution-credential path is prepared in source.
 
 The approved execution policy uses a dedicated AAP service account with Execute
 access only to the templates used by those workflows. Account configuration
@@ -22,8 +23,8 @@ optional AAP integration.
 known gaps, [validation history](documentation.md#validation-history). [PLAN.md](PLAN.md) is the
 original design plan and is historical only.
 
-Future work is recorded in [TODO.md](TODO.md), including the live workflow
-visualization backlog item.
+Deferred workflow delivery is tracked in Beads (`bead-wd-0gnz.45.29.1`).
+The older [TODO.md](TODO.md) describes the historical visualization idea.
 
 The explicit-target Core 2.20 deployment passed on OpenShift 4.21 on 2026-11-13,
 including ready application/database state, trusted public route, protected API
@@ -51,15 +52,15 @@ by Red Hat**. This is a demo deployment. See
 |------|---------|
 | `deploy-automation-orchestrator.yml` | Main playbook — operators, PG, CR, AAP integration |
 | `cleanup-aap-orchestrator.yml` | Cleanup playbook — removes Orchestrator OAuth2 apps from AAP |
-| `sync-collections.yml` | Historical Hub preparation playbook; not launched when the required certified versions are already available |
 | `vars/main.yml` | Default variables |
 | `vars/vault.yml.example` | Optional encrypted launch-input template; never loaded implicitly |
 | `tasks/validate-aap-target.yml` | Shared validation of the explicitly selected AAP target |
+| `tasks/install-operator.yml` | Shared OLM lifecycle for the two selected operators |
+| `tasks/ensure-secret.yml` | Reuse existing passwords and create missing Secrets |
 | `tests/test_aap_target.py` | Local HTTPS tests for target selection and cleanup failure handling |
+| `tests/verify_deployment.yml` | Repeatable functional checks against an authorized deployed instance |
 | `design_decisions_history.md` | Decisions and implementation commit references |
 | `collections/requirements.yml` | Pinned OpenShift/Kubernetes collections installed by normal AAP project sync |
-| `execution-environment/requirements.yml` | Matching retained builder/sync input; runtime uses native project requirements |
-| `execution-environment/execution-environment.yml` | EE base image reference |
 | `documentation.md` | Full documentation |
 | `TODO.md` | Future project work |
 | `PLAN.md` | Original design plan (historical) |
@@ -111,8 +112,8 @@ ansible-playbook deploy-automation-orchestrator.yml --ask-vault-pass \
 
 The encrypted launch file must also supply `ocp_api_url` and `ocp_admin_password`.
 
-The playbook automatically obtains an OCP API token at runtime using the OAuth
-`openshift-challenging-client` flow (with `X-CSRF-Token` header required by OCP 4.21+) — no manual
+The certified `redhat.openshift.openshift_auth` module obtains the OCP API token
+at runtime through OAuth discovery and the challenging-client flow — no manual
 `oc login` needed.
 
 `ocp_admin_username` defaults to `admin`; pass it explicitly if the cluster's cluster-admin account
@@ -123,8 +124,7 @@ demo.redhat.com (RHPDS) URL convention** — `https://api.<cluster>.<domain>:644
 `*.apps.<cluster>.<domain>`. On a cluster that does not follow it, pass `orchestrator_route_host`
 explicitly. See [Route hostname derivation](documentation.md#route-hostname-derivation).
 
-Keep `secure_logging: true` for deployments. Authentication and deployment results are
-protected, including token facts and Kubernetes Secret responses. The deployment summary
+Authentication and deployment results are always protected, including token facts and Kubernetes Secret responses. The deployment summary
 does not print the generated administrator password; retrieve it through the authorized
 OpenShift Secret access described in the product documentation.
 
@@ -139,8 +139,9 @@ file, passes that file to the native Kubernetes modules, and removes it on succe
 For a privately signed Orchestrator route, `orchestrator_ca_path` can name its trusted CA
 file already available inside the execution environment. Obtain CA material from the cluster
 administrator or an authenticated trusted source; never treat an unverified downloaded
-certificate as established trust. OpenShift OAuth login uses the execution environment's
-system trust; `ocp_ca_bundle` applies to the Kubernetes API requests only.
+certificate as established trust. Native authentication uses the same optional bundle
+for API discovery and OAuth, so it must trust both endpoint chains. Without a supplied
+bundle, authentication and API requests use system trust.
 
 ### Running as an AAP Job Template
 
@@ -185,15 +186,13 @@ destroyed and re-requested rather than cleaned up. See
 
 ## What it does
 
-1. Validates OCP version and CatalogSources
-2. Installs CloudNativePG operator (Manual approval) in `cnpg-system`
-3. Creates PG secrets (generates passwords on first run, reads existing on re-run)
-4. Creates CloudNativePG Cluster with `orchestrator`, `temporal`, and `temporal_visibility`
-   databases
-5. Installs Orchestrator operator (Manual approval) in `automation-orchestrator`
-6. Creates AutomationOrchestrator CR pointing at CloudNativePG
-7. (Optional) Changes local admin email to avoid OIDC collision, configures OIDC identity provider
-   and AAP integration via Orchestrator REST API
+1. Validates launch inputs and authenticates with the certified OpenShift module.
+2. Installs the two selected operators through one shared Manual-approval sequence.
+3. Reuses existing passwords or creates the three missing OpenShift Secrets.
+4. Creates the PostgreSQL databases and waits for native readiness.
+5. Creates the AutomationOrchestrator instance and waits for readiness.
+6. Optionally configures AAP SSO and its separate limited execution credential.
+7. Reports the route and removes any temporary CA file, including on failure.
 
 Step-by-step detail, expected pods and verification steps are in
 [documentation.md](documentation.md#what-the-playbook-does).
@@ -203,8 +202,8 @@ Step-by-step detail, expected pods and verification steps are in
 Re-running the playbook is safe. Secrets use a check-before-create pattern (passwords generated
 only on the first run); identity provider, credential and integration are each checked via the
 Orchestrator REST API before POST. Operator versions are not yet fixed: the old
-installer can approve an available InstallPlan during a repeat run. The WF7
-operator-update policy remains undecided.
+installer can approve an available InstallPlan during a repeat run. This
+existing behavior is retained; no exact version pin is selected.
 An existing AAP identity provider or integration for a different URL stops the run rather than
 silently retaining the old target. Rebinding an existing Orchestrator is a separate migration.
 
@@ -218,6 +217,34 @@ deployed credential-type schema before credential acceptance can be claimed.
 The three WF7 workflows, final permission grants and deployed workflow tests
 remain incomplete. See [Known gaps / TODO](documentation.md#known-gaps--todo)
 for earlier implementation limitations.
+
+
+### Native modules and necessary direct calls
+
+OpenShift resources use the pinned `redhat.openshift` and `kubernetes.core`
+modules. Shared operator/Secret task files remove repeated YAML; there is no
+custom runtime Python, plugin, wrapper or role framework.
+
+Orchestrator configuration uses its API because the selected OpenShift
+collections do not manage that application. Cleanup retains exact-name lookups,
+ambiguity checks and temporary-token revocation. The checked certified
+`ansible.platform.application` 2.7.20260930 implementation requires an
+organization, chooses the first name match and can treat lookup exceptions as
+already absent. It is not a behavior-equivalent replacement for these cleanup
+checks. See [the lookup implementation](https://github.com/ansible/ansible.platform/blob/v2.7.20260930/plugins/plugin_utils/manager/platform_manager.py)
+and [action error handling](https://github.com/ansible/ansible.platform/blob/v2.7.20260930/plugins/action/base_action.py).
+
+OpenShift login now uses certified `redhat.openshift.openshift_auth` 6.0.0.
+Its upstream source, with the documented downstream namespace substitutions,
+matched the exact certified Hub file checksum. It handles OAuth discovery, CSRF
+and CA validation. Its Python dependencies are already in the supplied EE.
+Actual execution still needs normal collection synchronization and a live target.
+
+The existing `postInitApplicationSQL` creates the extra Temporal databases during
+CNPG bootstrap. Keeping that operator-native bootstrap avoids another database
+client, collection or connection path. Its password is generated from letters
+and digits and comes from the reused Secret. It is not executed again on an
+already initialized database. No custom runtime helper is introduced.
 
 ## Validation
 
@@ -240,3 +267,26 @@ Test-only Python supplies the HTTPS endpoints and captures requests. Native
 Ansible drives the actual tasks under test; it does not provide an HTTP mock
 server. The fixture uses the Python standard library, existing PyYAML and
 OpenSSL, adds no deployed component, and is verified by the test command above.
+
+### Functional check against a deployed instance
+
+Use an authorized Orchestrator 2026.8 instance and the approved Ansible runtime.
+Provide `orchestrator_url` (HTTPS origin) and `orchestrator_admin_password` through
+an explicitly selected encrypted input file outside Git; use the existing
+selected Vault credential source. Optional `orchestrator_ca_path` names a trusted
+PEM file already present in the runtime. Never put passwords in shell arguments.
+
+```bash
+ansible-playbook -i localhost, tests/verify_deployment.yml -e @/secure/verification.vault.yml
+```
+
+This creates a normal login session, verifies the returned administrator identity
+through the documented `/api/v1/auth/me` endpoint and reads managed credential
+types. It changes no business data and is safe to repeat. Native assertions fail
+the command with a nonzero exit; success ends with a sanitized `PASS` message.
+TLS, redirects and secret-bearing output stay protected. This identity endpoint
+is separate from the installer's existing `/users/me` profile operation.
+
+The playbook passed target-core syntax checks but has not run against the updated
+installer. It does not prove browser SSO, AAP job execution or the deferred demo
+workflows. Those require their own authorized live verification.

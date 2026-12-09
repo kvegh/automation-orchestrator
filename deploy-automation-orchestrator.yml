@@ -39,11 +39,6 @@
               SSO administrator credentials are never used as execution credentials.
 
   tasks:
-
-    # =======================================================================
-    # OCP AUTHENTICATION
-    # =======================================================================
-
     - name: Validate required OCP variables
       ansible.builtin.assert:
         that:
@@ -59,278 +54,82 @@
       ansible.builtin.set_fact:
         orchestrator_route_host: "{{ orchestrator_route_host | default('orchestrator.apps.' + ocp_apps_domain) }}"
 
-    - name: Obtain OCP API token
-      ansible.builtin.uri:
-        url: "https://oauth-openshift.apps.{{ ocp_apps_domain }}/oauth/authorize?response_type=token&client_id=openshift-challenging-client"
-        method: POST
-        headers:
-          X-CSRF-Token: "nonempty"
-        user: "{{ ocp_admin_username | default('admin') }}"
-        password: "{{ ocp_admin_password }}"
-        force_basic_auth: true
-        validate_certs: true
-        follow_redirects: none
-        status_code: [302]
-      register: ocp_oauth_response
-      no_log: "{{ secure_logging | default(true) }}"
-
-    - name: Extract token from redirect
-      ansible.builtin.set_fact:
-        ocp_api_token: "{{ ocp_oauth_response.location | regex_search('access_token=([^&]+)', '\\1') | first }}"
-      no_log: "{{ secure_logging | default(true) }}"
-
-    - name: Prepare an explicitly supplied OpenShift API CA bundle
-      when: ocp_ca_bundle | default('') | length > 0
-      no_log: true
-      block:
-        - name: Allocate a temporary CA bundle in this execution environment
-          ansible.builtin.tempfile:
-            state: file
-            suffix: .pem
-          register: ocp_ca_file
-
-        - name: Write the supplied OpenShift CA bundle
-          ansible.builtin.copy:
-            content: "{{ ocp_ca_bundle }}"
-            dest: "{{ ocp_ca_file.path }}"
-            mode: '0600'
-
     - name: Deploy Orchestrator on OCP
-      no_log: "{{ secure_logging | default(true) | bool }}"
+      no_log: true
       module_defaults:
         group/kubernetes.core.k8s:
           host: "{{ ocp_api_url }}"
-          api_key: "{{ ocp_api_token }}"
+          api_key: "{{ orchestrator_ocp_auth.openshift_auth.api_key }}"
           validate_certs: true
           ca_cert: "{{ ocp_ca_file.path | default(omit) }}"
       block:
+        - name: Prepare an explicitly supplied OpenShift API CA bundle
+          when: ocp_ca_bundle | default('') | length > 0
+          no_log: true
+          block:
+            - name: Allocate a temporary CA bundle in this execution environment
+              ansible.builtin.tempfile:
+                state: file
+                suffix: .pem
+              register: ocp_ca_file
 
-        # =======================================================================
-        # PREFLIGHT
-        # =======================================================================
+            - name: Write the supplied OpenShift CA bundle
+              ansible.builtin.copy:
+                content: "{{ ocp_ca_bundle }}"
+                dest: "{{ ocp_ca_file.path }}"
+                mode: '0600'
 
-        - name: Verify OCP cluster version
-          kubernetes.core.k8s_info:
-            api_version: config.openshift.io/v1
-            kind: ClusterVersion
-            name: version
-          register: cluster_version
+        # The certified 6.0.0 module handles OAuth discovery and the CSRF challenge.
+        # A supplied CA bundle must trust both the API and discovered OAuth route.
+        - name: Obtain OCP API token with certified OpenShift authentication
+          redhat.openshift.openshift_auth:
+            state: present
+            host: "{{ ocp_api_url }}"
+            username: "{{ ocp_admin_username | default('admin') }}"
+            password: "{{ ocp_admin_password }}"
+            validate_certs: true
+            ca_cert: "{{ ocp_ca_file.path | default(omit) }}"
+          register: orchestrator_ocp_auth
+          no_log: true
 
-        - name: Assert OCP >= 4.14
-          ansible.builtin.assert:
-            that:
-              - cluster_version.resources | length > 0
-              - >-
-                cluster_version.resources[0].status.desired.version
-                is version('4.14', '>=', version_type='loose')
-            fail_msg: "OCP 4.14+ required. Found: {{ cluster_version.resources[0].status.desired.version | default('unknown') }}"
+        # Both selected operators retain Manual approval; each deployment approves
+        # the InstallPlan currently referenced by its subscription.
+        - name: Install the selected PostgreSQL and Orchestrator operators
+          ansible.builtin.include_tasks: tasks/install-operator.yml
+          loop:
+            - name: "{{ cnpg_operator_name }}"
+              group_name: cnpg-operator
+              namespace: "{{ cnpg_namespace }}"
+              channel: "{{ cnpg_channel }}"
+              catalog: certified-operators
+              deployment_labels: ["app.kubernetes.io/name=cloudnative-pg"]
+            - name: "{{ orchestrator_operator_name }}"
+              namespace: "{{ orchestrator_namespace }}"
+              channel: "{{ orchestrator_channel }}"
+              catalog: redhat-operators
+              deployment_name: automation-orchestrator-operator-controller-manager
+          loop_control:
+            loop_var: orchestrator_operator
+            label: "{{ orchestrator_operator.name }}"
 
-        - name: Verify redhat-operators CatalogSource
-          kubernetes.core.k8s_info:
-            api_version: operators.coreos.com/v1alpha1
-            kind: CatalogSource
-            name: redhat-operators
-            namespace: openshift-marketplace
-          register: redhat_catalog
-          failed_when: redhat_catalog.resources | length == 0
-
-        - name: Verify certified-operators CatalogSource
-          kubernetes.core.k8s_info:
-            api_version: operators.coreos.com/v1alpha1
-            kind: CatalogSource
-            name: certified-operators
-            namespace: openshift-marketplace
-          register: certified_catalog
-          failed_when: certified_catalog.resources | length == 0
-
-        # =======================================================================
-        # CLOUDNATIVEPG OPERATOR
-        # =======================================================================
-
-        - name: Create CloudNativePG operator namespace
-          redhat.openshift.k8s:
-            definition:
-              apiVersion: v1
-              kind: Namespace
-              metadata:
-                name: "{{ cnpg_namespace }}"
-
-        - name: Create CloudNativePG OperatorGroup
-          redhat.openshift.k8s:
-            definition:
-              apiVersion: operators.coreos.com/v1
-              kind: OperatorGroup
-              metadata:
-                name: cnpg-operator
-                namespace: "{{ cnpg_namespace }}"
-              spec: {}
-
-        - name: Create CloudNativePG Subscription
-          redhat.openshift.k8s:
-            definition:
-              apiVersion: operators.coreos.com/v1alpha1
-              kind: Subscription
-              metadata:
-                name: "{{ cnpg_operator_name }}"
-                namespace: "{{ cnpg_namespace }}"
-              spec:
-                channel: "{{ cnpg_channel }}"
-                name: "{{ cnpg_operator_name }}"
-                source: certified-operators
-                sourceNamespace: openshift-marketplace
-                installPlanApproval: Manual
-
-        - name: Wait for CloudNativePG InstallPlan
-          kubernetes.core.k8s_info:
-            api_version: operators.coreos.com/v1alpha1
-            kind: Subscription
-            name: "{{ cnpg_operator_name }}"
-            namespace: "{{ cnpg_namespace }}"
-          register: cnpg_sub
-          until: >-
-            cnpg_sub.resources | length > 0 and
-            cnpg_sub.resources[0].status.installPlanRef is defined
-          retries: 30
-          delay: 10
-
-        - name: Approve CloudNativePG InstallPlan
-          redhat.openshift.k8s:
-            api_version: operators.coreos.com/v1alpha1
-            kind: InstallPlan
-            name: "{{ cnpg_sub.resources[0].status.installPlanRef.name }}"
-            namespace: "{{ cnpg_namespace }}"
-            definition:
-              spec:
-                approved: true
-            merge_type: merge
-
-        - name: Wait for CloudNativePG operator ready
-          kubernetes.core.k8s_info:
-            api_version: apps/v1
-            kind: Deployment
-            namespace: "{{ cnpg_namespace }}"
-            label_selectors:
-              - "app.kubernetes.io/name=cloudnative-pg"
-          register: cnpg_deploy
-          until: >-
-            cnpg_deploy.resources | length > 0 and
-            (cnpg_deploy.resources[0].status.availableReplicas | default(0)) > 0
-          retries: 60
-          delay: 10
-
-        # =======================================================================
-        # ORCHESTRATOR NAMESPACE AND SECRETS
-        # =======================================================================
-
-        - name: Create Orchestrator namespace
-          redhat.openshift.k8s:
-            definition:
-              apiVersion: v1
-              kind: Namespace
-              metadata:
-                name: "{{ orchestrator_namespace }}"
-
-        - name: Check for existing orchestrator-pg-credentials
-          kubernetes.core.k8s_info:
-            api_version: v1
-            kind: Secret
-            name: orchestrator-pg-credentials
-            namespace: "{{ orchestrator_namespace }}"
-          register: existing_orch_pg
-
-        - name: Check for existing temporal-pg-credentials
-          kubernetes.core.k8s_info:
-            api_version: v1
-            kind: Secret
-            name: temporal-pg-credentials
-            namespace: "{{ orchestrator_namespace }}"
-          register: existing_temporal_pg
-
-        - name: Check for existing orchestrator-admin-password
-          kubernetes.core.k8s_info:
-            api_version: v1
-            kind: Secret
-            name: orchestrator-admin-password
-            namespace: "{{ orchestrator_namespace }}"
-          register: existing_admin_pw
-
-        - name: Generate orchestrator PG password
-          ansible.builtin.set_fact:
-            orchestrator_pg_password: "{{ lookup('password', '/dev/null length=32 chars=ascii_letters,digits') }}"
-          when: existing_orch_pg.resources | length == 0
-
-        - name: Read existing orchestrator PG password
-          ansible.builtin.set_fact:
-            orchestrator_pg_password: "{{ existing_orch_pg.resources[0].data.password | b64decode }}"
-          when: existing_orch_pg.resources | length > 0
-
-        - name: Generate temporal PG password
-          ansible.builtin.set_fact:
-            temporal_pg_password: "{{ lookup('password', '/dev/null length=32 chars=ascii_letters,digits') }}"
-          when: existing_temporal_pg.resources | length == 0
-
-        - name: Read existing temporal PG password
-          ansible.builtin.set_fact:
-            temporal_pg_password: "{{ existing_temporal_pg.resources[0].data.password | b64decode }}"
-          when: existing_temporal_pg.resources | length > 0
-
-        - name: Generate admin password
-          ansible.builtin.set_fact:
-            orchestrator_admin_password: "{{ lookup('password', '/dev/null length=32 chars=ascii_letters,digits') }}"
-          when: existing_admin_pw.resources | length == 0
-
-        - name: Read existing admin password
-          ansible.builtin.set_fact:
-            orchestrator_admin_password: "{{ existing_admin_pw.resources[0].data.password | b64decode }}"
-          when: existing_admin_pw.resources | length > 0
-
-        - name: Create orchestrator-pg-credentials
-          redhat.openshift.k8s:
-            definition:
-              apiVersion: v1
-              kind: Secret
-              metadata:
-                name: orchestrator-pg-credentials
-                namespace: "{{ orchestrator_namespace }}"
-              type: Opaque
-              stringData:
-                database: orchestrator
-                username: orchestrator_user
-                password: "{{ orchestrator_pg_password }}"
-          when: existing_orch_pg.resources | length == 0
-
-        - name: Create temporal-pg-credentials
-          redhat.openshift.k8s:
-            definition:
-              apiVersion: v1
-              kind: Secret
-              metadata:
-                name: temporal-pg-credentials
-                namespace: "{{ orchestrator_namespace }}"
-              type: Opaque
-              stringData:
-                database: temporal
-                username: temporal_user
-                password: "{{ temporal_pg_password }}"
-          when: existing_temporal_pg.resources | length == 0
-
-        - name: Create orchestrator-admin-password
-          redhat.openshift.k8s:
-            definition:
-              apiVersion: v1
-              kind: Secret
-              metadata:
-                name: orchestrator-admin-password
-                namespace: "{{ orchestrator_namespace }}"
-              type: Opaque
-              stringData:
-                password: "{{ orchestrator_admin_password }}"
-          when: existing_admin_pw.resources | length == 0
-
-        # =======================================================================
-        # CLOUDNATIVEPG CLUSTER
-        # =======================================================================
-
+        - name: Reuse or create deployment passwords in OpenShift Secrets
+          ansible.builtin.include_tasks:
+            file: tasks/ensure-secret.yml
+            apply:
+              no_log: true
+          loop:
+            - name: orchestrator-pg-credentials
+              password_variable: orchestrator_pg_password
+              fields: {database: orchestrator, username: orchestrator_user}
+            - name: temporal-pg-credentials
+              password_variable: temporal_pg_password
+              fields: {database: temporal, username: temporal_user}
+            - name: orchestrator-admin-password
+              password_variable: orchestrator_admin_password
+          loop_control:
+            loop_var: orchestrator_secret
+            label: "{{ orchestrator_secret.name }}"
+          no_log: true
         - name: Create CloudNativePG Cluster
           redhat.openshift.k8s:
             definition:
@@ -352,98 +151,31 @@
                     owner: orchestrator_user
                     secret:
                       name: orchestrator-pg-credentials
+                    # CNPG-native bootstrap creates the additional Temporal databases
+                    # without another DB client. See README.md#native-modules-and-necessary-direct-calls.
                     postInitApplicationSQL:
                       - "CREATE ROLE temporal_user WITH LOGIN PASSWORD '{{ temporal_pg_password }}';"
                       - "CREATE DATABASE temporal OWNER temporal_user;"
                       - "CREATE DATABASE temporal_visibility OWNER temporal_user;"
                       - "GRANT ALL PRIVILEGES ON DATABASE orchestrator TO orchestrator_user;"
 
-        - name: Wait for CloudNativePG Cluster ready
+        - name: Wait for PostgreSQL readiness
           kubernetes.core.k8s_info:
             api_version: postgresql.cnpg.io/v1
             kind: Cluster
             name: "{{ cnpg_cluster_name }}"
             namespace: "{{ orchestrator_namespace }}"
-          register: cnpg_cluster
-          until: >-
-            cnpg_cluster.resources | length > 0 and
-            cnpg_cluster.resources[0].status is defined and
-            (cnpg_cluster.resources[0].status.readyInstances | default(0)) >= cnpg_instances
-          retries: 60
-          delay: 15
+            wait: true
+            wait_condition: {type: Ready, status: "True"}
+            wait_sleep: 15
+            wait_timeout: 900
 
-        # =======================================================================
-        # ORCHESTRATOR OPERATOR
-        # =======================================================================
-
-        - name: Create Orchestrator OperatorGroup
+        - name: Create AutomationOrchestrator CR and wait for readiness
           redhat.openshift.k8s:
-            definition:
-              apiVersion: operators.coreos.com/v1
-              kind: OperatorGroup
-              metadata:
-                name: "{{ orchestrator_operator_name }}"
-                namespace: "{{ orchestrator_namespace }}"
-              spec: {}
-
-        - name: Create Orchestrator Subscription
-          redhat.openshift.k8s:
-            definition:
-              apiVersion: operators.coreos.com/v1alpha1
-              kind: Subscription
-              metadata:
-                name: "{{ orchestrator_operator_name }}"
-                namespace: "{{ orchestrator_namespace }}"
-              spec:
-                channel: "{{ orchestrator_channel }}"
-                name: "{{ orchestrator_operator_name }}"
-                source: redhat-operators
-                sourceNamespace: openshift-marketplace
-                installPlanApproval: Manual
-
-        - name: Wait for Orchestrator InstallPlan
-          kubernetes.core.k8s_info:
-            api_version: operators.coreos.com/v1alpha1
-            kind: Subscription
-            name: "{{ orchestrator_operator_name }}"
-            namespace: "{{ orchestrator_namespace }}"
-          register: orch_sub
-          until: >-
-            orch_sub.resources | length > 0 and
-            orch_sub.resources[0].status.installPlanRef is defined
-          retries: 30
-          delay: 10
-
-        - name: Approve Orchestrator InstallPlan
-          redhat.openshift.k8s:
-            api_version: operators.coreos.com/v1alpha1
-            kind: InstallPlan
-            name: "{{ orch_sub.resources[0].status.installPlanRef.name }}"
-            namespace: "{{ orchestrator_namespace }}"
-            definition:
-              spec:
-                approved: true
-            merge_type: merge
-
-        - name: Wait for Orchestrator operator ready
-          kubernetes.core.k8s_info:
-            api_version: apps/v1
-            kind: Deployment
-            name: automation-orchestrator-operator-controller-manager
-            namespace: "{{ orchestrator_namespace }}"
-          register: orch_deploy
-          until: >-
-            orch_deploy.resources | length > 0 and
-            (orch_deploy.resources[0].status.availableReplicas | default(0)) > 0
-          retries: 60
-          delay: 10
-
-        # =======================================================================
-        # AUTOMATIONORCHESTRATOR CR
-        # =======================================================================
-
-        - name: Create AutomationOrchestrator CR
-          redhat.openshift.k8s:
+            wait: true
+            wait_condition: {type: Ready, status: "True"}
+            wait_sleep: 15
+            wait_timeout: 1800
             definition:
               apiVersion: aap.ansible.com/v1alpha1
               kind: AutomationOrchestrator
@@ -467,39 +199,12 @@
                   initialAdminPasswordSecretRef:
                     name: orchestrator-admin-password
 
-        - name: Wait for AutomationOrchestrator ready
-          kubernetes.core.k8s_info:
-            api_version: aap.ansible.com/v1alpha1
-            kind: AutomationOrchestrator
-            name: "{{ orchestrator_cr_name }}"
-            namespace: "{{ orchestrator_namespace }}"
-          register: orch_cr
-          until: >-
-            orch_cr.resources | length > 0 and
-            orch_cr.resources[0].status.conditions is defined and
-            orch_cr.resources[0].status.conditions
-            | selectattr('type', 'equalto', 'Ready')
-            | selectattr('status', 'equalto', 'True')
-            | list | length > 0
-          retries: 120
-          delay: 15
-
-        # =======================================================================
-        # RETRIEVE ROUTE
-        # =======================================================================
-
-        - name: Get Orchestrator Route
-          kubernetes.core.k8s_info:
-            api_version: route.openshift.io/v1
-            kind: Route
-            namespace: "{{ orchestrator_namespace }}"
-          register: orch_routes
-
-        - name: Set Orchestrator URL from Route
+        - name: Set the deployed Orchestrator URL
           ansible.builtin.set_fact:
             orchestrator_url: "https://{{ orchestrator_route_host }}"
 
         - name: Display Orchestrator deployment info
+          no_log: false
           ansible.builtin.debug:
             msg:
               - "================================================"
@@ -511,13 +216,15 @@
               - "PG host:        {{ cnpg_cluster_name }}-rw.{{ orchestrator_namespace }}.svc"
               - "================================================"
 
-        # =======================================================================
-        # AAP INTEGRATION
-        # Skipped when no AAP target is provided at launch.
-        # =======================================================================
-
+        # Optional integration uses the documented API: the declared certified
+        # collections manage OpenShift resources, not Orchestrator configuration.
         - name: Configure AAP integration
           when: orchestrator_aap_url is defined
+          no_log: true
+          module_defaults:
+            ansible.builtin.uri:
+              validate_certs: true
+              ca_path: "{{ orchestrator_ca_path | default(omit) }}"
           block:
 
             - name: Authenticate to Orchestrator API
@@ -528,11 +235,9 @@
                 body:
                   username: admin
                   password: "{{ orchestrator_admin_password }}"
-                validate_certs: true
-                ca_path: "{{ orchestrator_ca_path | default(omit) }}"
                 status_code: [200]
               register: orch_auth
-              no_log: "{{ secure_logging | default(true) }}"
+              no_log: true
 
             - name: Set auth token
               ansible.builtin.set_fact:
@@ -548,43 +253,37 @@
                 method: GET
                 headers:
                   Authorization: "Bearer {{ orch_token }}"
-                validate_certs: true
-                ca_path: "{{ orchestrator_ca_path | default(omit) }}"
               register: orch_admin_user
 
-            - name: Change local admin email to avoid OIDC collision
-              ansible.builtin.uri:
-                url: "{{ orchestrator_url }}/api/v1/users/{{ orch_admin_user.json.id }}"
-                method: PATCH
-                headers:
-                  Authorization: "Bearer {{ orch_token }}"
-                body_format: json
-                body:
-                  email: "local-admin@orchestrator.internal"
-                validate_certs: true
-                ca_path: "{{ orchestrator_ca_path | default(omit) }}"
-                status_code: [200]
+            - name: Update the local administrator identity for SSO
               when: orch_admin_user.json.email != 'local-admin@orchestrator.internal'
+              block:
+                - name: Change local admin email to avoid OIDC collision
+                  ansible.builtin.uri:
+                    url: "{{ orchestrator_url }}/api/v1/users/{{ orch_admin_user.json.id }}"
+                    method: PATCH
+                    headers:
+                      Authorization: "Bearer {{ orch_token }}"
+                    body_format: json
+                    body:
+                      email: "local-admin@orchestrator.internal"
+                    status_code: [200]
 
-            # Unconditional: uri reports changed=false for PATCH, so a
-            # conditional refresh here would never fire on a fresh deployment.
-            - name: Re-authenticate to refresh token after email change
-              ansible.builtin.uri:
-                url: "{{ orchestrator_url }}/api/v1/auth/login"
-                method: POST
-                body_format: json
-                body:
-                  username: admin
-                  password: "{{ orchestrator_admin_password }}"
-                validate_certs: true
-                ca_path: "{{ orchestrator_ca_path | default(omit) }}"
-                status_code: [200]
-              register: orch_reauth
-              no_log: "{{ secure_logging | default(true) }}"
+                # Refresh because changing the identity can invalidate its token.
+                - name: Re-authenticate to refresh token after email change
+                  ansible.builtin.uri:
+                    url: "{{ orchestrator_url }}/api/v1/auth/login"
+                    method: POST
+                    body_format: json
+                    body:
+                      username: admin
+                      password: "{{ orchestrator_admin_password }}"
+                    status_code: [200]
+                  register: orch_reauth
 
-            - name: Update auth token
-              ansible.builtin.set_fact:
-                orch_token: "{{ orch_reauth.json.access_token }}"
+                - name: Update auth token
+                  ansible.builtin.set_fact:
+                    orch_token: "{{ orch_reauth.json.access_token }}"
 
             # --- Identity Provider (automatic setup) ---
 
@@ -594,8 +293,6 @@
                 method: GET
                 headers:
                   Authorization: "Bearer {{ orch_token }}"
-                validate_certs: true
-                ca_path: "{{ orchestrator_ca_path | default(omit) }}"
               register: existing_idps
 
             - name: Reject an existing AAP identity provider for a different target
@@ -623,10 +320,8 @@
                   admin_username: "{{ aap_admin_username }}"
                   admin_password: "{{ aap_admin_password }}"
                   insecure_skip_tls_verify: false
-                validate_certs: true
-                ca_path: "{{ orchestrator_ca_path | default(omit) }}"
                 status_code: [201]
-              no_log: "{{ secure_logging | default(true) }}"
+              no_log: true
               when: >-
                 (existing_idps.json.resources | default([]))
                 | selectattr('name', 'defined')
@@ -641,8 +336,6 @@
                 method: GET
                 headers:
                   Authorization: "Bearer {{ orch_token }}"
-                validate_certs: true
-                ca_path: "{{ orchestrator_ca_path | default(omit) }}"
               register: orch_projects
 
             - name: Set default project ID
@@ -658,8 +351,6 @@
                 method: GET
                 headers:
                   Authorization: "Bearer {{ orch_token }}"
-                validate_certs: true
-                ca_path: "{{ orchestrator_ca_path | default(omit) }}"
               register: orch_cred_types
 
             - name: Set AAP credential type ID
@@ -675,8 +366,6 @@
                 method: GET
                 headers:
                   Authorization: "Bearer {{ orch_token }}"
-                validate_certs: true
-                ca_path: "{{ orchestrator_ca_path | default(omit) }}"
               register: existing_credentials
 
             - name: Create AAP workflow execution credential
@@ -693,8 +382,6 @@
                   inputs:
                     username: "{{ orchestrator_aap_execution_username }}"
                     password: "{{ orchestrator_aap_execution_password }}"
-                validate_certs: true
-                ca_path: "{{ orchestrator_ca_path | default(omit) }}"
                 status_code: [201]
               register: created_credential
               no_log: true
@@ -720,8 +407,6 @@
                 method: GET
                 headers:
                   Authorization: "Bearer {{ orch_token }}"
-                validate_certs: true
-                ca_path: "{{ orchestrator_ca_path | default(omit) }}"
               register: existing_integrations
 
             - name: Reject an existing AAP integration for a different target
@@ -750,8 +435,6 @@
                     integration_type: ansible_automation_platform
                     base_url: "{{ orchestrator_aap_url }}"
                     insecure_skip_tls_verify: false
-                validate_certs: true
-                ca_path: "{{ orchestrator_ca_path | default(omit) }}"
                 status_code: [201]
               when: >-
                 (existing_integrations.json.resources | default([]))
@@ -759,6 +442,7 @@
                 | list | length == 0
 
             - name: Display AAP integration info
+              no_log: false
               ansible.builtin.debug:
                 msg:
                   - "================================================"
