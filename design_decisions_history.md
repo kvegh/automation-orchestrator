@@ -1,5 +1,37 @@
 # Design decisions history
 
+## Complete installer and core functional acceptance — recorded 2026-12-11 00:51:43 CET
+
+The approved initial installation of public 0.3.0 with private CaC 0.7.0 passed
+on the selected disposable cluster and test AAP on 2026-12-11 (CET). It ran from
+00:24:03 to 00:28:19 CET, taking 256.341 seconds, with 54 OK, 9 changed and no
+failures. Operators, PostgreSQL, Orchestrator readiness and integration creation
+passed. The unchanged deployed verifier subsequently passed actual administrator
+login, authenticated identity and managed credential-type reads. Independent
+application reads confirmed integration credential references and AAP origins.
+
+The user separately approved one repeat using the same source, inputs and target.
+It ran from 00:45:09 to 00:45:45 CET, taking 36.182 seconds, with 47 OK, zero
+changed and no failures. All 186 job events were inspected; none reported a
+changed or failed task. Independent checks from 00:47:33 to 00:47:43 CET confirmed
+ready application/database resources, all four recorded resource identities,
+all three Secret identities and values, the project identity and exactly one
+unchanged integration, execution credential and identity provider. The unchanged
+functional verifier passed again. Protected comparisons exposed no Secret values
+or hashes; the private baseline was removed after comparison.
+
+This completes the installer/core functional/repeat acceptance scope. Browser
+SSO, actual AAP business-workflow execution, three demo workflows and exact
+template grants remain unverified/deferred. AI selection and formal project
+review remain separate. The application masks the execution username; credential
+reference checks do not prove business-job execution. A nonfatal runtime
+collection-version-metadata warning was observed in both runs; no TLS or
+deprecation failure was observed. No cleanup or additional installer run followed.
+
+This documentation-only update preserves versions and executable/input content.
+Executable implementation: `478db5076debda0d0b39d9969f90f3f0f28bf2f8`;
+verified deployed source: `1bf0b6a0c266ebaf916ad7db6683cf8b0476c84a`.
+
 ## Restore the owner-selected demo TLS baseline (0.3.0) — recorded 2026-12-11 00:15:00 CET
 
 The user explicitly decided to skip SSL CA verification again because certificate

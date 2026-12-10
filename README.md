@@ -1,7 +1,8 @@
 # Automation Orchestrator Deployment
 
 Source version **0.3.0**: lean installer source, demo TLS defaults and separate AAP
-execution credentials. Updated-source live acceptance remains incomplete.
+execution credentials. Installer, core authenticated application checks and one
+approved repeat run passed on the selected disposable lab on 2026-12-11 (CET).
 
 The installer reuses native YAML tasks for operator installation and stable
 passwords, waits through the Kubernetes modules, and uses the receiving AAP's
@@ -13,8 +14,10 @@ installer rewrite. The separate execution-credential path is prepared in source.
 
 The approved execution policy uses a dedicated AAP service account with Execute
 access only to the templates used by those workflows. Account configuration
-belongs in the private companion. Account application, role grants and live
-verification remain pending.
+belongs in the private companion. The selected test account and native credential
+were applied and read back; the application integration references the separate
+execution credential. Exact demo-template grants and workflow execution remain
+deferred.
 
 Deploys Automation Orchestrator on OpenShift via OLM, with CloudNativePG for PostgreSQL and
 optional AAP integration.
@@ -289,6 +292,17 @@ the command with a nonzero exit; success ends with a sanitized `PASS` message.
 HTTPS, redirect limits and secret-bearing output protections are retained. This identity endpoint
 is separate from the installer's existing `/users/me` profile operation.
 
-The playbook passed target-core syntax checks but has not run against the updated
-installer. It does not prove browser SSO, AAP job execution or the deferred demo
-workflows. Those require their own authorized live verification.
+The unchanged verifier passed against the actual deployed application after the
+initial installation and again after the approved repeat on 2026-12-11 (CET).
+The initial installer completed in 256.341 seconds (54 OK, 9 changed, no failures).
+The repeat completed in 36.182 seconds (47 OK, zero changed, no failures); all
+recorded owned resource identities, all three Secret identities and values, and
+the single integration, execution credential and identity provider were preserved.
+Independent reads confirmed readiness, the integration credential reference and
+the selected AAP origins, with no duplicate objects. Secret comparisons remained
+private; no secret values or hashes were published.
+
+These checks cover installer behavior, core authenticated application access and
+repeat preservation. They do not prove browser SSO, AAP business-job execution,
+the deferred three demo workflows or formal review acceptance. The application
+masks the execution username, so application readback alone cannot prove it.
