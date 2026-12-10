@@ -57,7 +57,10 @@ class DeploymentSecurityTests(unittest.TestCase):
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
                 self.end_headers()
-                self.wfile.write(json.dumps({"id": "test-user"}).encode())
+                body = ({"resources": [{"id": "test-credential-type"}]}
+                        if self.path == "/api/v1/credential_types"
+                        else {"id": "test-user", "username": "admin"})
+                self.wfile.write(json.dumps(body).encode())
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Orchestrator)
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -106,54 +109,38 @@ class DeploymentSecurityTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(len(self.requests), 2)
 
-    def test_untrusted_server_is_rejected_before_credentials_are_sent(self):
-        self.assertNotIn("disable_tls_verification", self.defaults)
+    def test_demo_default_accepts_self_signed_server_without_ca(self):
+        self.assertIs(self.defaults["orchestrator_validate_certs"], False)
         result = self.run_tasks(self.integration_tasks())
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(len(self.requests), 2)
+
+    def test_explicit_verification_rejects_untrusted_server_before_credentials(self):
+        result = self.run_tasks(self.integration_tasks(), orchestrator_validate_certs=True)
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(self.requests, [])
 
-    def test_deprecated_opt_out_cannot_allow_an_untrusted_endpoint(self):
-        for answer in ("Yes", True):
-            with self.subTest(answer=answer):
-                self.requests.clear()
-                result = self.run_tasks(self.integration_tasks(), disable_tls_verification=answer)
-                self.assertNotEqual(result.returncode, 0)
-                self.assertEqual(self.requests, [])
+    def test_explicit_verification_accepts_trusted_ca(self):
+        result = self.run_tasks(self.integration_tasks(), orchestrator_validate_certs=True,
+                                orchestrator_ca_path=str(self.cert))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(len(self.requests), 2)
 
-    def test_native_no_boolean_still_verifies_certificates(self):
-        result = self.run_tasks(self.integration_tasks(), disable_tls_verification=False)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(self.requests, [])
-
-    def test_legacy_false_flags_cannot_disable_verification(self):
-        result = self.run_tasks(self.integration_tasks(), disable_tls_verification="No",
-                                ocp_validate_certs=False, orchestrator_validate_certs=False,
+    def test_legacy_endpoint_flags_do_not_override_the_selected_project_policy(self):
+        result = self.run_tasks(self.integration_tasks(), orchestrator_validate_certs=True,
+                                disable_tls_verification="Yes", ocp_validate_certs=False,
                                 aap_validate_certs=False)
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(self.requests, [])
 
-    def test_cleanup_rejects_untrusted_aap_despite_legacy_false_flag(self):
-        cleanup = yaml.safe_load((ROOT / "cleanup-aap-orchestrator.yml").read_text())[0]
-        token_request = cleanup["tasks"][0]["block"][0]
-        result = self.run_tasks(
-            [token_request], orchestrator_aap_url=f"https://localhost:{self.server.server_port}",
-            aap_admin_username="synthetic-admin", aap_admin_password=PASSWORD,
-            aap_validate_certs=False, disable_tls_verification="Yes",
-        )
-        self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(self.requests, [])
+    def test_demo_default_does_not_stage_an_unused_ca_bundle(self):
+        prepare = next(t for t in self.deployment["block"]
+                       if t["name"] == "Prepare an explicitly supplied OpenShift API CA bundle")
+        result = self.run_tasks([prepare], ocp_ca_bundle=self.cert.read_text())
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(list((self.directory / "ca").iterdir()), [])
 
-    def test_obsolete_tls_choice_values_do_not_change_trusted_connections(self):
-        for answer in ("yes", "false", "", 1, 0, [], {}):
-            with self.subTest(answer=answer):
-                self.requests.clear()
-                result = self.run_tasks(self.integration_tasks(),
-                                        orchestrator_ca_path=str(self.cert),
-                                        disable_tls_verification=answer)
-                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                self.assertEqual(len(self.requests), 2)
-
-    def test_all_endpoint_tasks_and_kubernetes_defaults_require_verification(self):
+    def test_all_clients_and_aap_settings_follow_the_project_tls_policy(self):
         def endpoint_arguments(items, inherited=None):
             for task in items:
                 defaults = dict(inherited or {})
@@ -168,19 +155,40 @@ class DeploymentSecurityTests(unittest.TestCase):
                      for endpoint in endpoint_arguments(play["tasks"])]
         self.assertGreater(len(endpoints), 10)
         for endpoint in endpoints:
-            self.assertIs(endpoint["validate_certs"], True)
+            self.assertEqual(endpoint["validate_certs"], "{{ orchestrator_validate_certs | bool }}")
             body = endpoint.get("body", {})
             for settings in (body, body.get("configuration", {})):
                 if "insecure_skip_tls_verify" in settings:
-                    self.assertIs(settings["insecure_skip_tls_verify"], False)
+                    self.assertEqual(settings["insecure_skip_tls_verify"],
+                                     "{{ not (orchestrator_validate_certs | bool) }}")
         kubernetes_defaults = self.deployment["module_defaults"]["group/kubernetes.core.k8s"]
-        self.assertIs(kubernetes_defaults["validate_certs"], True)
+        self.assertEqual(kubernetes_defaults["validate_certs"], "{{ orchestrator_validate_certs | bool }}")
         authentication = next(task for task in self.deployment["block"]
                               if "redhat.openshift.openshift_auth" in task)
-        self.assertIs(authentication["redhat.openshift.openshift_auth"]["validate_certs"], True)
+        self.assertEqual(authentication["redhat.openshift.openshift_auth"]["validate_certs"],
+                         "{{ orchestrator_validate_certs | bool }}")
         self.assertIs(authentication["no_log"], True)
         self.assertEqual(kubernetes_defaults["api_key"],
                          "{{ " + authentication["register"] + ".openshift_auth.api_key }}")
+
+    def test_deployed_functional_check_accepts_self_signed_demo_target(self):
+        verify = yaml.safe_load((ROOT / "tests/verify_deployment.yml").read_text())[0]
+        result = self.run_tasks([{"module_defaults": verify["module_defaults"],
+                                 "block": verify["tasks"]}],
+                                orchestrator_verify_url=f"https://localhost:{self.server.server_port}")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.requests, ["/api/v1/auth/login", "/api/v1/auth/me",
+                                         "/api/v1/credential_types"])
+        self.assertIn("PASS: Orchestrator login", result.stdout)
+
+    def test_https_is_still_required_before_openShift_or_functional_requests(self):
+        required = next(t for t in self.play["tasks"] if t["name"] == "Validate required OCP variables")
+        result = self.run_tasks([required], ocp_api_url="http://localhost", ocp_admin_password=PASSWORD)
+        self.assertNotEqual(result.returncode, 0)
+        verify = yaml.safe_load((ROOT / "tests/verify_deployment.yml").read_text())[0]
+        result = self.run_tasks([verify["tasks"][0]], orchestrator_url="http://localhost")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.requests, [])
 
     def test_summary_never_renders_the_administrator_password(self):
         summary = next(t for t in self.deployment["block"] if t["name"] == "Display Orchestrator deployment info")
@@ -192,7 +200,8 @@ class DeploymentSecurityTests(unittest.TestCase):
                        if t["name"] == "Prepare an explicitly supplied OpenShift API CA bundle")
         tasks = [{"block": [prepare, {"ansible.builtin.fail": {"msg": "synthetic deployment failure"}}],
                   "always": self.deployment["always"]}]
-        result = self.run_tasks(tasks, ocp_ca_bundle=self.cert.read_text())
+        result = self.run_tasks(tasks, orchestrator_validate_certs=True,
+                                ocp_ca_bundle=self.cert.read_text())
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(list((self.directory / "ca").iterdir()), [])
 
@@ -203,7 +212,7 @@ class DeploymentSecurityTests(unittest.TestCase):
             "ansible.builtin.fail": {"msg": "synthetic preparation failure"},
         }])
         result = self.run_tasks([{"block": [interrupted], "always": self.deployment["always"]}],
-                                ocp_ca_bundle=self.cert.read_text())
+                                orchestrator_validate_certs=True, ocp_ca_bundle=self.cert.read_text())
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(list((self.directory / "ca").iterdir()), [])
 

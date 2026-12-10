@@ -1,6 +1,6 @@
 # Automation Orchestrator Deployment
 
-Source version **0.2.0**: lean installer source, verified TLS and separate AAP
+Source version **0.3.0**: lean installer source, demo TLS defaults and separate AAP
 execution credentials. Updated-source live acceptance remains incomplete.
 
 The installer reuses native YAML tasks for operator installation and stable
@@ -128,20 +128,20 @@ Authentication and deployment results are always protected, including token fact
 does not print the generated administrator password; retrieve it through the authorized
 OpenShift Secret access described in the product documentation.
 
-Deployment and the separate cleanup job always verify TLS certificates. The
-**Disable TLS verification** survey choice is removed. Legacy opt-out variables
-cannot disable verification. The OpenShift API, OAuth, Orchestrator API and AAP
-integration must present certificates trusted by the relevant client.
+The owner-selected demo baseline sets `orchestrator_validate_certs: false`.
+Deployment, cleanup and the deployed functional check keep HTTPS encryption but
+skip server certificate verification, including the Orchestrator-to-AAP settings.
+No cluster CA lookup or additional survey answer is required. This is the explicit
+demo security exception; it does not change any other project's TLS settings.
 
-For a cluster API signed by its own CA, supply the trusted PEM bundle as `ocp_ca_bundle`
-in the protected launch variables. The playbook writes it to a temporary execution-environment
-file, passes that file to the native Kubernetes modules, and removes it on success or failure.
-For a privately signed Orchestrator route, `orchestrator_ca_path` can name its trusted CA
-file already available inside the execution environment. Obtain CA material from the cluster
-administrator or an authenticated trusted source; never treat an unverified downloaded
-certificate as established trust. Native authentication uses the same optional bundle
-for API discovery and OAuth, so it must trust both endpoint chains. Without a supplied
-bundle, authentication and API requests use system trust.
+Set `orchestrator_validate_certs: true` explicitly when verification is wanted.
+Only in that mode, `ocp_ca_bundle` can supply a trusted PEM bundle through protected
+launch variables. Native authentication and Kubernetes requests use the same
+owned temporary CA file, removed on success or failure; it must trust both API
+and discovered OAuth chains. `orchestrator_ca_path` and `aap_ca_path` can name
+existing trusted CA files in the runtime for Orchestrator and cleanup requests.
+Without those files, verification uses normal system trust. The default demo path
+does not stage an unused API CA bundle.
 
 ### Running as an AAP Job Template
 
@@ -256,11 +256,11 @@ python3 -m unittest discover -s tests -v
 ANSIBLE_LOCAL_TEMP=/tmp/orchestrator-ansible-local ansible-playbook --syntax-check -i localhost, cleanup-aap-orchestrator.yml
 ```
 
-The tests start local HTTPS API doubles, trust their generated test certificates,
-and run actual Ansible tasks. They check target selection, exact matching,
-cleanup failures and token revocation, plus separate SSO/execution credentials,
-credential-ID reuse, preflight rejection, mandatory TLS verification despite
-legacy opt-out flags, trusted CA handling and protected output. They do not
+The tests start local HTTPS API doubles and run actual Ansible tasks. They check
+self-signed endpoint access under the demo default, explicit verified-mode rejection
+and trusted CA handling, target selection, exact matching, cleanup failures and
+token revocation, separate SSO/execution credentials, credential-ID reuse, HTTPS
+preflight rejection and protected output. They do not
 contact AAP, Orchestrator or OpenShift. These tests do not establish acceptance
 of the deployed Orchestrator credential schema or any complete WF7 workflow.
 
@@ -274,8 +274,9 @@ OpenSSL, adds no deployed component, and is verified by the test command above.
 Use an authorized Orchestrator 2026.8 instance and the approved Ansible runtime.
 Provide `orchestrator_url` (HTTPS origin) and `orchestrator_admin_password` through
 an explicitly selected encrypted input file outside Git; use the existing
-selected Vault credential source. Optional `orchestrator_ca_path` names a trusted
-PEM file already present in the runtime. Never put passwords in shell arguments.
+selected Vault credential source. It uses the same demo TLS default. For an explicit
+`orchestrator_validate_certs: true` run, optional `orchestrator_ca_path` names a
+trusted PEM file already present in the runtime. Never put passwords in shell arguments.
 
 ```bash
 ansible-playbook -i localhost, tests/verify_deployment.yml -e @/secure/verification.vault.yml
@@ -285,7 +286,7 @@ This creates a normal login session, verifies the returned administrator identit
 through the documented `/api/v1/auth/me` endpoint and reads managed credential
 types. It changes no business data and is safe to repeat. Native assertions fail
 the command with a nonzero exit; success ends with a sanitized `PASS` message.
-TLS, redirects and secret-bearing output stay protected. This identity endpoint
+HTTPS, redirect limits and secret-bearing output protections are retained. This identity endpoint
 is separate from the installer's existing `/users/me` profile operation.
 
 The playbook passed target-core syntax checks but has not run against the updated

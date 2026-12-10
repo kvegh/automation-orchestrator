@@ -1,5 +1,38 @@
 # Design decisions history
 
+## Restore the owner-selected demo TLS baseline (0.3.0) — recorded 2026-12-11 00:15:00 CET
+
+The user explicitly decided to skip SSL CA verification again because certificate
+bootstrap adds too much overhead to this demo. This supersedes the earlier
+mandatory-TLS decision for WF7. Reuse the supported native module parameters
+with one project setting, `orchestrator_validate_certs: false`; no new survey,
+confirmation, credential source or helper is introduced. HTTPS transport,
+explicit target validation, separate SSO/execution credentials, protected output,
+exact cleanup and temporary-token revocation remain.
+
+Apply the setting consistently to OpenShift authentication/resources, Orchestrator
+API requests, AAP integration flags, cleanup and the deployed functional verifier.
+An explicit true override remains available with the existing optional CA inputs.
+The default false path skips API CA staging. This accepted demo exception trades
+server identity verification for simpler disposable-cluster setup; it grants no
+global TLS/SSH change or additional live target access. Existing certified
+OpenShift modules and Ansible URI implementation remain unchanged in ownership.
+
+All 30 source regressions passed in 82.568 seconds under the existing offline
+Core 2.20.10/Python 3.12.15 image, with no external networking, host mounts,
+installation or real credentials. They exercise complete self-signed cleanup,
+actual deployed-verifier tasks, explicit true rejection and trusted CA success,
+CA staging/cleanup, HTTPS preflight and secret suppression. Cleanup and functional
+verifier syntax checks passed in that same runtime. YAML/Python parsing and
+whitespace checks passed. The local image has no installed collection paths, so
+full installer collection/module syntax validation remains a receiving-project
+sync/live check; no collection was installed to fill this gap.
+
+Live installer/integration acceptance and formal project review remain separate;
+this source change does not establish either result. Implementation commit
+reference will follow root review and the authorized implementation commit.
+
+
 ## Lean installer and native CaC source — recorded 2026-12-09 22:53 CET
 
 The implementation follows the approved KISS baseline. Reuse the two native YAML

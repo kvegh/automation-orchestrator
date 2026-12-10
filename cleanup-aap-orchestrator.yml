@@ -45,7 +45,7 @@
             force_basic_auth: true
             use_netrc: false
             follow_redirects: none
-            validate_certs: true
+            validate_certs: "{{ orchestrator_validate_certs | bool }}"
             ca_path: "{{ aap_ca_path | default(omit) }}"
             body_format: json
             body:
@@ -63,7 +63,7 @@
               Authorization: "Bearer {{ aap_cleanup_token.json.token }}"
             use_netrc: false
             follow_redirects: none
-            validate_certs: true
+            validate_certs: "{{ orchestrator_validate_certs | bool }}"
             ca_path: "{{ aap_ca_path | default(omit) }}"
             status_code: [200]
           loop: "{{ orchestrator_cleanup_names }}"
@@ -93,7 +93,7 @@
               Authorization: "Bearer {{ aap_cleanup_token.json.token }}"
             use_netrc: false
             follow_redirects: none
-            validate_certs: true
+            validate_certs: "{{ orchestrator_validate_certs | bool }}"
             ca_path: "{{ aap_ca_path | default(omit) }}"
             status_code: [204]
           loop: "{{ orchestrator_oauth_apps }}"
@@ -108,7 +108,7 @@
               Authorization: "Bearer {{ aap_cleanup_token.json.token }}"
             use_netrc: false
             follow_redirects: none
-            validate_certs: true
+            validate_certs: "{{ orchestrator_validate_certs | bool }}"
             ca_path: "{{ aap_ca_path | default(omit) }}"
             status_code: [204]
           when:

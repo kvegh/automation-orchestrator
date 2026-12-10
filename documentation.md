@@ -112,7 +112,7 @@ via the OCP OAuth `openshift-challenging-client` flow.
 | `aap_gateway_url` | HTTPS origin reachable and resolvable from OpenShift. Supply together with both credentials; omit or empty all three for standalone deployment. No repository default selects a target. |
 | `aap_admin_username` | Explicit username on the selected target; no admin username default. |
 | `aap_admin_password` | Password on the selected target; use a password survey, secret credential injection, or an explicitly loaded encrypted variables file. |
-| TLS verification | Mandatory for deployment and cleanup. Legacy opt-out variables are ignored; both the EE and Orchestrator must trust the selected AAP. |
+| `orchestrator_validate_certs` | Defaults to `false` for the owner-selected demo. Set `true` explicitly to verify certificates for deployment, cleanup and functional checks. |
 | `aap_ca_path` | Optional trusted CA PEM file for cleanup requests; does not configure pod trust. |
 | `aap_cleanup_application_names` | Cleanup only: nonempty list of exact, unique OAuth application names, or a YAML/JSON list entered in a survey textarea. Duplicate server-side names cause failure before any application deletion. |
 
@@ -145,21 +145,22 @@ hostname derivation configures the Orchestrator ingress only.
 `orchestrator_operator_name`, `cnpg_operator_name`, `orchestrator_cr_name`, `cnpg_cluster_name`,
 `cnpg_instances`, `cnpg_storage_size`, `pg_port`, `pg_ssl_mode`.
 
-Deployment and the separate cleanup job always verify TLS certificates. There is
-no survey opt-out. Legacy `disable_tls_verification`, `ocp_validate_certs`,
-`orchestrator_validate_certs` and `aap_validate_certs` values cannot disable
-verification. Orchestrator identity-provider and integration creation also keep
-`insecure_skip_tls_verify` false.
+`orchestrator_validate_certs` defaults to `false` for this demo project. All
+HTTP clients retain HTTPS and skip certificate verification by default. The same
+setting drives Orchestrator identity-provider and AAP integration creation, with
+`insecure_skip_tls_verify` set to its inverse. No additional TLS survey answer or
+CA bootstrap is required. This explicit owner-approved exception supersedes the
+earlier mandatory-verification choice within WF7 only.
 
-For an OpenShift API
-signed by a cluster CA, supply its trusted PEM bundle as `ocp_ca_bundle` through protected
-launch variables. Native Kubernetes modules use a temporary CA file that is removed on
-success or failure. `orchestrator_ca_path` optionally names an existing trusted CA file
-inside the execution environment for a privately signed Orchestrator route. OpenShift
-The same bundle is passed to native authentication and Kubernetes requests and
-must trust both the API and discovered OAuth endpoint chains. Without a bundle,
-those requests use system trust.
-No certificate is trusted merely because it was received over an unverified connection.
+Set `orchestrator_validate_certs: true` for verified connections. In that mode,
+`ocp_ca_bundle` can contain the trusted API/OAuth PEM bundle, staged in an owned
+temporary file and removed on success or failure. `orchestrator_ca_path` can name
+an existing Orchestrator-route CA file; `aap_ca_path` serves cleanup requests.
+These are optional when the endpoints are already in normal system trust.
+The default demo path does not prepare a CA file even if an old bundle is retained
+in protected launch inputs. Legacy endpoint-specific flags and the retired
+`disable_tls_verification` survey are not used; the single project variable controls
+the behavior consistently.
 
 Authentication tasks and the deployment block always protect credential bodies,
 generated passwords, token facts and authenticated responses. The summary contains
@@ -422,7 +423,7 @@ Requires `redhat.openshift`, `kubernetes.core` and the `kubernetes` Python libra
 - Use the receiving AAP's supplied Core 2.20 EE and normal project requirements.
 - Keep SSO administrator inputs separate from limited workflow-execution inputs.
   The private companion owns the account and protected credential material.
-- Require verified TLS and preserve explicit target checks and exact cleanup.
+- Use the owner-selected demo TLS default while preserving HTTPS, explicit target checks and exact cleanup.
 - Keep cleanup as a separate job; demo workflow deployment remains deferred.
 
 ---
@@ -484,9 +485,10 @@ one call. Source: `syntara/identity_providers/models/aap_setup.py` → `AAPOIDCS
 Returns `502 AAP_AUTHENTICATION_ERROR` ("AAP authentication failed. Check your admin credentials.")
 when the AAP credentials are wrong. That is an Orchestrator-side error, not an AAP API error.
 
-The deployment sets `insecure_skip_tls_verify` from its explicit per-run survey
-answer. No keeps it false; Yes sets it true. For verified integration with a private
-CA, configure the correct trust in the pods before integration.
+The deployment sets `insecure_skip_tls_verify` to the inverse of
+`orchestrator_validate_certs`: true for the default demo, false for explicit
+verified mode. For verified integration with a private CA, configure the correct
+trust in the pods before integration.
 
 ### Identity provider — manual
 

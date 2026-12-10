@@ -16,7 +16,9 @@ cnpg_storage_size: 10Gi
 pg_port: 5432
 pg_ssl_mode: require
 
-# All deployment and cleanup endpoints require verified TLS.
+# The owner-selected demo baseline skips certificate verification.
+# Set true explicitly when the selected endpoints have trusted certificate chains.
+orchestrator_validate_certs: false
 
 # Attach a native AAP credential for the limited runtime/discovery account.
 # SSO setup continues to use the separately supplied aap_admin_* credentials.

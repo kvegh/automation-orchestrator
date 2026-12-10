@@ -42,9 +42,10 @@
     - name: Validate required OCP variables
       ansible.builtin.assert:
         that:
-          - ocp_api_url is defined and ocp_api_url | length > 0
+          - ocp_api_url is defined and ocp_api_url is string
+          - ocp_api_url is match('^https://[^/?#@]+/?$')
           - ocp_admin_password is defined and ocp_admin_password | length > 0
-        fail_msg: "ocp_api_url and ocp_admin_password are required (provide via survey or extra vars)"
+        fail_msg: "An HTTPS ocp_api_url and ocp_admin_password are required (provide via survey or extra vars)"
 
     - name: Derive apps domain from API URL
       ansible.builtin.set_fact:
@@ -60,11 +61,13 @@
         group/kubernetes.core.k8s:
           host: "{{ ocp_api_url }}"
           api_key: "{{ orchestrator_ocp_auth.openshift_auth.api_key }}"
-          validate_certs: true
+          validate_certs: "{{ orchestrator_validate_certs | bool }}"
           ca_cert: "{{ ocp_ca_file.path | default(omit) }}"
       block:
         - name: Prepare an explicitly supplied OpenShift API CA bundle
-          when: ocp_ca_bundle | default('') | length > 0
+          when:
+            - orchestrator_validate_certs | bool
+            - ocp_ca_bundle | default('') | length > 0
           no_log: true
           block:
             - name: Allocate a temporary CA bundle in this execution environment
@@ -80,14 +83,14 @@
                 mode: '0600'
 
         # The certified 6.0.0 module handles OAuth discovery and the CSRF challenge.
-        # A supplied CA bundle must trust both the API and discovered OAuth route.
+        # When verification is enabled, its CA must trust API and OAuth chains.
         - name: Obtain OCP API token with certified OpenShift authentication
           redhat.openshift.openshift_auth:
             state: present
             host: "{{ ocp_api_url }}"
             username: "{{ ocp_admin_username | default('admin') }}"
             password: "{{ ocp_admin_password }}"
-            validate_certs: true
+            validate_certs: "{{ orchestrator_validate_certs | bool }}"
             ca_cert: "{{ ocp_ca_file.path | default(omit) }}"
           register: orchestrator_ocp_auth
           no_log: true
@@ -223,7 +226,7 @@
           no_log: true
           module_defaults:
             ansible.builtin.uri:
-              validate_certs: true
+              validate_certs: "{{ orchestrator_validate_certs | bool }}"
               ca_path: "{{ orchestrator_ca_path | default(omit) }}"
           block:
 
@@ -319,7 +322,7 @@
                   organization: Default
                   admin_username: "{{ aap_admin_username }}"
                   admin_password: "{{ aap_admin_password }}"
-                  insecure_skip_tls_verify: false
+                  insecure_skip_tls_verify: "{{ not (orchestrator_validate_certs | bool) }}"
                 status_code: [201]
               no_log: true
               when: >-
@@ -434,7 +437,7 @@
                   configuration:
                     integration_type: ansible_automation_platform
                     base_url: "{{ orchestrator_aap_url }}"
-                    insecure_skip_tls_verify: false
+                    insecure_skip_tls_verify: "{{ not (orchestrator_validate_certs | bool) }}"
                 status_code: [201]
               when: >-
                 (existing_integrations.json.resources | default([]))

@@ -165,6 +165,20 @@ class AAPTargetTests(unittest.TestCase):
         self.assertEqual(self.requests[2][:2], ("DELETE", "/api/gateway/v1/applications/42/"))
         self.assert_token_revoked()
 
+    def test_demo_cleanup_accepts_self_signed_aap_without_a_ca_file(self):
+        self.variables.pop("aap_ca_path")
+        result = self.run_cleanup()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.requests[2][:2], ("DELETE", "/api/gateway/v1/applications/42/"))
+        self.assert_token_revoked()
+
+    def test_explicit_cleanup_verification_rejects_an_untrusted_aap(self):
+        self.variables.pop("aap_ca_path")
+        self.variables["orchestrator_validate_certs"] = True
+        result = self.run_cleanup()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.requests, [])
+
     def test_absent_application_is_safe_and_revokes_token(self):
         self.matches = []
         result = self.run_cleanup()
@@ -317,6 +331,7 @@ class AAPTargetTests(unittest.TestCase):
         })
         self.assertEqual(self.sso_payloads[0]["admin_username"], "target-admin")
         self.assertEqual(self.sso_payloads[0]["admin_password"], "target-password")
+        self.assertIs(self.sso_payloads[0]["insecure_skip_tls_verify"], True)
 
         # A protected create remains protected even during verbose debugging.
         self.credentials.clear()
