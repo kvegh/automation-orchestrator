@@ -29,8 +29,8 @@ full installer collection/module syntax validation remains a receiving-project
 sync/live check; no collection was installed to fill this gap.
 
 Live installer/integration acceptance and formal project review remain separate;
-this source change does not establish either result. Implementation commit
-reference will follow root review and the authorized implementation commit.
+this source change does not establish either result. Implementation commit:
+`478db5076debda0d0b39d9969f90f3f0f28bf2f8` (public 0.3.0).
 
 
 ## Lean installer and native CaC source — recorded 2026-12-09 22:53 CET
