@@ -450,3 +450,52 @@ The repository records a successful end-to-end run after the split, including Va
 operators, database, Orchestrator, and AAP integration. This is historical validation of the old
 implicit-target implementation. It does not validate later explicit-target changes or a new
 environment.
+
+
+## Preserve repository-only continuation and deferred workflow contracts — 2026-12-11 18:15 CET
+
+The user required owning Git repositories plus established protected inputs to
+supply project understanding/recreation/continuation, without restoring chats or
+the previous Beads database and without a shared Dolt service (2026-12-11; exact
+original message time unavailable). Beads remains the live tracker. This
+supersedes any shared-Dolt dependency as a project recovery baseline; it does not
+remove existing records or install/remove a service. Documentation delivery is
+separate from an actual fresh-agent recreation test, which remains unperformed.
+
+Recovered missing detail: on 2026-12-08 at 20:37:46 CET the user selected all three
+workflow proposals just explained in the project conversation: CVE response,
+incident remediation and self-service VM, each with human approvals. The agreed
+sequences and current dependency/input gaps now live in TODO.md. The user deferred
+workflow deployment on 2026-12-09 at 22:37:57 CET. This narrows the active delivery
+to the installer; no workflow/grant/model work is resumed by these records.
+ServiceNow was selected at 22:35:29 CET and operator-selected PostgreSQL at
+22:34:03 CET that day. Original message timestamps support these times; earlier
+entries' rounded note times are preserved. AI service/model remains unselected.
+
+The user selected the limited account at 2026-12-09 20:52:34 CET and retained
+separate cleanup at 21:02:34 CET. The later demo certificate exception was decided
+at 2026-12-11 00:10:53 CET, superseding mandatory verification only for this
+project. These resolve earlier proposals; none supplies reusable native permission.
+Manual stable subscriptions/current-InstallPlan approval are retained source
+behavior, not an exact-version freeze. No new database/operator policy is chosen.
+
+Source-backed deduction from the existing AutoDeploy content playbook and private
+catalog: applying this use case creates AAP objects, not a cluster or application
+installation. README/documentation now distinguish active private CoP trees from
+the legacy encrypted capture and preserve the separate administrator, execution,
+SCM, Vault and API access purposes. References appear in continuation guidance.
+
+Compatibility finding, not a selected redesign: current official 2026.8 online
+requirements describe execution-plane database/Secret inputs absent from this
+installer's historical three-database CR. Exact installed operator/database
+versions were not captured in the accepted run receipt. Reconcile the selected
+operator schema before a fresh recreation; do not infer failure of the earlier
+scoped tests or silently add a database/image pin. Existing Host-field schema,
+builder authorization, business workflows and browser SSO gaps remain bounded.
+
+Review used current published source, applicable live project records and bounded
+relevant local Codex/Claude conversation messages. Imported instruction text,
+Guardian role references and unrelated host campaigns are not project decisions.
+No code/version/input changes or live AAP/OpenShift/Orchestrator calls occurred.
+Implementation: this documentation commit; its final hash is recorded in the
+paired publication receipt and Git history.

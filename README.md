@@ -26,8 +26,10 @@ optional AAP integration.
 known gaps, [validation history](documentation.md#validation-history). [PLAN.md](PLAN.md) is the
 original design plan and is historical only.
 
-Deferred workflow delivery is tracked in Beads (`bead-wd-0gnz.45.29.1`).
-The older [TODO.md](TODO.md) describes the historical visualization idea.
+Read [Continuation and recreation](documentation.md#continuation-and-recreation) for
+repository ownership, compatibility limits and the next safe step. The approved
+workflow sequences and their explicit deferral are in [TODO.md](TODO.md). Beads
+tracks current ownership; the repository contains the continuation contract.
 
 The explicit-target Core 2.20 deployment passed on OpenShift 4.21 on 2026-11-13,
 including ready application/database state, trusted public route, protected API
@@ -100,7 +102,8 @@ a mismatching native credential host stop deployment before OpenShift changes.
 
 The target must be an HTTPS origin, for example `https://aap.example.com`. It must be reachable
 and trusted by the OpenShift pods; an internal URL works when the cluster can reach and resolve it.
-AAP certificate validation defaults to `true`. Cleanup also accepts `aap_ca_path` for a private CA
+The demo certificate-verification default is `false`, as explained below.
+Cleanup also accepts `aap_ca_path` for a private CA
 file in the execution environment. That file does not install trust into Orchestrator pods.
 
 For CLI use, copy `vars/vault.yml.example` outside this checkout, add the desired launch inputs,
@@ -202,7 +205,9 @@ Step-by-step detail, expected pods and verification steps are in
 
 ## Idempotency
 
-Re-running the playbook is safe. Secrets use a check-before-create pattern (passwords generated
+One same-source, same-input, same-target repeat passed with zero changed tasks.
+That result does not guarantee a repeat against a changed catalog or target.
+Secrets use a check-before-create pattern (passwords generated
 only on the first run); identity provider, credential and integration are each checked via the
 Orchestrator REST API before POST. Operator versions are not yet fixed: the old
 installer can approve an available InstallPlan during a repeat run. This
@@ -214,9 +219,11 @@ silently retaining the old target. Rebinding an existing Orchestrator is a separ
 
 The user selected operator-managed PostgreSQL version selection. The Cluster
 keeps no explicit image pin; this is the approved behavior, not an open choice.
-The official 2026.8 credential documentation requires an AAP Host input, which the old credential payload
-does not supply. Its exact API input identifier needs verification against the
-deployed credential-type schema before credential acceptance can be claimed.
+The retained credential payload omits a separate AAP Host input described in
+the product documentation. The selected installation accepted it and preserved
+the credential/integration reference; that does not establish compatibility with
+every 2026.8 backend schema or actual business-job execution. Inspect the selected
+backend schema before adapting this payload for another operator release.
 The three WF7 workflows, final permission grants and deployed workflow tests
 remain incomplete. See [Known gaps / TODO](documentation.md#known-gaps--todo)
 for earlier implementation limitations.
@@ -242,7 +249,8 @@ Its [upstream source](https://github.com/openshift/community.okd/blob/6.0.0/plug
 with the [documented downstream namespace substitutions](https://github.com/openshift/community.okd/blob/6.0.0/ci/downstream.sh),
 matched the exact certified Hub file checksum. It handles OAuth discovery, CSRF
 and CA validation. Its Python dependencies are already in the supplied EE.
-Actual execution still needs normal collection synchronization and a live target.
+Collection synchronization and execution passed on the selected test target; a
+fresh destination still needs its own synchronization and acceptance checks.
 
 The existing `postInitApplicationSQL` creates the extra Temporal databases during
 CNPG bootstrap. Keeping that operator-native bootstrap avoids another database

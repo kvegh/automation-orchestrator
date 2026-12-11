@@ -4,15 +4,115 @@ Deploys Red Hat Ansible Automation Orchestrator on OpenShift via OLM, with Cloud
 PostgreSQL and AAP wired in as an OIDC identity provider and an automation integration.
 
 Current instructions describe the installer source; dated validation and API
-receipts retain their historical scope. Updated-source live acceptance is pending. The original design plan is in
+receipts retain their historical scope. Source 0.3.0 installer/core application and
+one repeat passed on 2026-12-11 CET; business workflows and browser SSO remain
+unverified. The original design plan is in
 [PLAN.md](PLAN.md) — it is a historical planning artifact and several of its decisions were
 superseded during implementation. This file is the current truth.
 
 ---
 
+## Continuation and recreation
+
+This repository owns reusable installer/cleanup playbooks, defaults and tests.
+The private `automation-orchestrator-secrets` companion owns AAP CoP filetrees,
+protected launch profiles and encrypted credentials. Start with both READMEs and
+their decision histories. The required recovery baseline excludes historical
+chat restoration, the old Beads database and a shared Dolt service; actual
+repository-only recreation remains untested. Existing local tracker data stays
+intact; repository documentation does not transfer operational authority.
+
+The current source version is 0.3.0; private CaC is 0.7.0. Published acceptance
+records are public `4444b70ce6dcc9738c275e6587aa5313d2ba4a57` and private
+`8b1ddf72eafa1ac5189735da66edd35b477a2e71`. The actual installer ran public
+`1bf0b6a0c266ebaf916ad7db6683cf8b0476c84a`. These are source/receipt checkpoints,
+not release tags or proof that a presently reachable installation is unchanged.
+
+### Prerequisites and ownership
+
+1. Obtain the two repositories through established repository credentials. Use the
+   existing approved external Vault source for the private `cac` Vault. Decryption
+   material remains outside Git; do not select a replacement credential source.
+2. Prepare a receiving AAP with the existing Core 2.20 runtime, Kubernetes client,
+   jsonpatch and certified Hub access. Pinned collection requirements alone do not
+   supply Python clients. The tested runtime was Core 2.20.10/Python 3.12.15.
+3. Apply the private companion through the existing AutoDeploy use-case deployer:
+   configuration before content; synchronize the required Hub collections before
+   the project discovers playbooks. Import only creates AAP definitions. There is
+   no Orchestrator cluster-provisioning stage in its current catalog entry.
+4. A separately authorized disposable OpenShift cluster, working API/OAuth
+   endpoints, storage, OLM catalogs and protected cluster-administrator inputs are
+   needed for installation. The deploying AAP runtime must reach those endpoints;
+   Orchestrator pods must reach the selected AAP HTTPS origin. Route ingress must
+   also be reachable by its intended browser/API clients.
+5. For integration, supply the selected AAP's administrator launch inputs for SSO
+   bootstrap and attach the separate limited native AAP execution credential.
+   Never substitute administrator access for missing workflow grants. Use the
+   explicit target checks and the project-specific demo TLS choice documented
+   below. Cleanup remains a separately authorized exact-name operation.
+
+Cross-repository evidence: AutoDeploy's inspected
+[content playbook at 880cbfe](https://github.com/kvegh/aap-autodeploy-configascode/blob/880cbfe144845e6670ad5837a098904d8ff6ed85/playbooks/usecase-aap-content.yml)
+describes the shared configuration/content boundary and states that content
+application launches no Orchestrator job template or workflow. The private companion records
+the matching catalog and credential bindings. Generic VM provisioning belongs to
+AutoDeploy; this installer receives a cluster and does not create one.
+
+### Compatibility and verification limits
+
+The existing successful run and repeat cover one selected disposable installation,
+not arbitrary future contents of the `stable`/`stable-v1` catalogs. Manual
+subscriptions are retained, but the deployment approves their current InstallPlan;
+a rerun can therefore adopt a newly offered operator. Exact installed operator
+and PostgreSQL versions were not retained in the available acceptance receipt.
+Do not infer a version freeze or fully reproducible binary selection.
+
+The [current official 2026.8 requirements](https://docs.redhat.com/en/documentation/automation_orchestrator/2026.8/install-automation_orchestrator_system_requirements),
+read on 2026-12-11, now describe an execution-plane database and Secret alongside
+the application/Temporal databases. This source retains its three-database CR
+shape and `max_connections: 200`. This is a source/documentation compatibility
+gap to reconcile with the actual selected operator before a new recreation; it
+is not evidence that the earlier tested installation failed. No new database,
+image pin, schema migration or production topology is selected by this note.
+CloudNativePG still selects the image under the approved demo decision.
+
+Run the local regressions and deployed verifier described in README only within
+their stated scope. The deployed verifier creates a login session and reads the
+administrator identity and credential types. It does not create a business
+workflow, launch an AAP job, exercise human SSO or prove builder authorization.
+The single approved repeat also compared resource/Secret/integration identity
+and preservation independently; the verifier alone does not automate that full
+comparison. New live runs require current target authority and protected inputs.
+Fresh-agent repository-only recreation has not been tested.
+
+### Deferred workflow contract and next safe step
+
+The three approved workflow sequences, dependency boundaries and unselected
+inputs are preserved in [TODO.md](TODO.md). The user deferred their implementation
+and deployment on 2026-12-09; do not resume them from historical approval evidence.
+The [official workflow API](https://docs.redhat.com/en/documentation/automation_orchestrator/2026.8/develop-manage_workflows_through_the_api)
+supports creation, so the earlier unknown-create-endpoint assumption is obsolete.
+The native OLM approach remains selected; no `aapctl` installation is required.
+
+SSO authentication does not establish AAP authorization. As the
+[official integration documentation](https://docs.redhat.com/en/documentation/automation_orchestrator/2026.8/configure-integrations_in_the_automation_orchestrator)
+explains, integration credentials serve discovery/health; runtime credentials
+are separately configured in the workflow builder. Which AAP identity filters
+builder choices, node-credential precedence, exact template grants and actual
+runtime execution remain to be verified. Do not grant Organization Execute to
+work around discovery limitations.
+
+The next safe step is repository/source compatibility review for the selected
+operator and current protected-input availability, without cluster calls. If the
+owner resumes workflow delivery, resolve the AI service/model and protected
+endpoint/credential references, enumerate the exact templates, then obtain the
+required architecture/target decisions before implementing or launching them.
+ServiceNow selection, operator-selected PostgreSQL, separate cleanup and the
+limited-account policy are already resolved; do not ask those choices again.
+
 ## Supported versions
 
-From the Red Hat 2026.8 documentation (`automation-orchestrator-install`, `automation-orchestrator-plan`):
+From the official [Red Hat 2026.8 requirements](https://docs.redhat.com/en/documentation/automation_orchestrator/2026.8/install-automation_orchestrator_system_requirements); these are product requirements, not a fully tested compatibility matrix:
 
 | Component | Supported version |
 |---|---|
@@ -24,8 +124,9 @@ No elevated cluster permissions are required beyond what OLM operator installati
 
 **CloudNativePG is not supported by Red Hat.** The install guide describes it as provided "for
 convenience and prototyping" and directs support questions to the upstream CloudNativePG
-partners. It is used here because this is a demo deployment. A production deployment brings its
-own PostgreSQL 15 instance and skips the entire CNPG section.
+partners. It is used here because this is a demo deployment. The product production topology requires its own
+PostgreSQL 15 service. This demo playbook always creates CNPG; adapting it for an
+external production database is outside the approved installer design.
 
 ---
 
@@ -50,16 +151,18 @@ own PostgreSQL 15 instance and skips the entire CNPG section.
          +-- PostgreSQL secrets (generated on first run)
 ```
 
-The only cross-cluster link is Orchestrator → AAP gateway over HTTPS/443. Nothing connects
-inbound from AAP to OCP, so AAP does not need to be reachable from the internet in the inbound
-direction — but it **does** need to be reachable *from* the OCP pods.
+The installer running on AAP connects to OpenShift API/OAuth endpoints and the
+Orchestrator route. The running Orchestrator connects to the selected AAP gateway
+over HTTPS/443. Cluster, AAP and browser routes therefore need the corresponding
+network reachability; a successful definition import proves none of these paths.
 
 ---
 
 ## Prerequisites
 
 - OpenShift 4.14+ with the `redhat-operators` and `certified-operators` CatalogSources present
-  (the playbook asserts both).
+  (required by the selected subscriptions; the lean installer no longer performs
+  the old redundant catalog preflight).
 - A default StorageClass able to provision a 10Gi RWO volume for the PostgreSQL cluster
   (`cnpg_storage_size`). Red Hat's own template defaults to 5Gi; 10Gi is used here for headroom.
 - The receiving AAP's approved Core 2.20 runtime with the Kubernetes Python client
@@ -238,6 +341,18 @@ namespace.
 
 ## Validation history
 
+### 2026-12-11 — current installer and one repeat
+
+Source 0.3.0 completed installer/core authenticated application acceptance and one
+same-target/source/input repeat; the full scoped receipt is in
+[design history](design_decisions_history.md#complete-installer-and-core-functional-acceptance--recorded-2026-12-11-005143-cet).
+The first run took 256.341 seconds; the repeat took 36.182 seconds with zero changed
+or failed tasks. Resource identities, three Secret identities/values and exactly
+one integration, execution credential and identity provider were preserved.
+Browser SSO, AAP business-job execution and all three deferred workflows remain
+unverified. This supersedes older pending-installer wording for that selected
+installation only; no new run occurred during this documentation review.
+
 ### 2026-11-13 — explicit-target Core 2.20 deployment
 
 The normal imported deployment template succeeded against a newly selected
@@ -307,11 +422,12 @@ provisioned cluster.
 - **K8s secrets** — check-before-create. Passwords are generated on the first run only; on a
   re-run the existing values are read back out of the secrets, so the CR and the database stay
   consistent.
-- **Operators** — OLM OperatorGroups, Subscriptions and InstallPlan approval are all idempotent.
+- **Operators** — resources are reused; a new catalog InstallPlan can still change
+  the selected software on a later repeat. Exact versions are not pinned.
 - **Orchestrator objects** — identity provider, credential and integration are each preceded by a
   list call and skipped if a match already exists.
-- **Admin email PATCH** — skipped when the email is already correct, but the re-auth that follows
-  it runs unconditionally (see above).
+- **Admin email PATCH and re-authentication** — both run only when the stored
+  email needs correction (see above).
 
 ---
 
@@ -393,7 +509,9 @@ is retained without loading it. Historical plans record the older setup.
 5. **Survey or credential injection** — `ocp_api_url` (text) and `ocp_admin_password` (password).
    Add `ocp_admin_username` if needed. For AAP integration, supply `aap_gateway_url`,
    `aap_admin_username`, and `aap_admin_password` together. The last is a password field.
-6. **Vault credential** — needed only if an explicitly loaded launch variables file is encrypted.
+6. **Execution credential** — for integration, attach the limited native AAP
+   credential described in README; the SSO administrator is never its fallback.
+7. **Vault credential** — needed only if an explicitly loaded launch variables file is encrypted.
    The repository's legacy vault is not read.
 
 Cleanup needs the same AAP inputs and an exact-name list in `aap_cleanup_application_names`.
