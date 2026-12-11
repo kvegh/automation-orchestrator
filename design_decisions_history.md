@@ -497,5 +497,7 @@ Review used current published source, applicable live project records and bounde
 relevant local Codex/Claude conversation messages. Imported instruction text,
 Guardian role references and unrelated host campaigns are not project decisions.
 No code/version/input changes or live AAP/OpenShift/Orchestrator calls occurred.
-Implementation: this documentation commit; its final hash is recorded in the
-paired publication receipt and Git history.
+Documentation implementation: `8c4a363ecf8ee7502b764e182d57b9d9068b9510`.
+Validation: Markdown-only scope, local links/anchors, added-text privacy scan and
+Git whitespace checks passed. No live verification was run for these docs.
+No formal review or complete recreation acceptance is claimed.
