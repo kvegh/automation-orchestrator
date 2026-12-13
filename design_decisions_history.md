@@ -1,5 +1,17 @@
 # Design decisions history
 
+## Correct the label rollout scope — 2026-12-13 11:02:31 CET
+
+The authorized label-only rollout selects the selected base-configured test AAP only. Earlier new-label
+wording that included the main AAP was an agent inference, not user
+authorization. This entry corrects that wording while preserving its
+historical record. Production/main AAP is excluded from all label mutations.
+No missing use cases, workload runs or schedule activation are selected.
+Only this scope documentation changes: source versions, functional code,
+CaC definitions and application pins remain unchanged. Actual test-target
+readback belongs in the owning private rollout evidence.
+
+
 ## Project label alignment — 2026-12-13 10:39:53 CET
 
 The user selected `orchestrator`, replacing `orchestrator-autodeploy` for Automation Orchestrator, as part of the
