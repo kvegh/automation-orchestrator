@@ -1,5 +1,14 @@
 # Design decisions history
 
+## Publish deferred-work documentation — 2026-12-13 14:32:23 CET
+
+Documentation commit `00fe148400927c59bc6c048a9c7ef13cb486fb35` clarifies the
+existing TODO, README and decision history for the two deferred workflow records.
+An ordinary SSH push was followed by an independent fresh remote lookup: `main`
+matched that exact commit at the timestamp above. Source remains 0.3.1; workflow
+deployment, AI selection and live acceptance remain deferred or unverified as
+documented. No runtime action or permission change accompanied this publication.
+
 ## Preserve deferred work in repository TODOs — 2026-12-13 CET
 
 The user requested review of unfinished Beads records, transfer of deferred work
