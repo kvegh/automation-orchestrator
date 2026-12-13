@@ -39,8 +39,10 @@ original design plan and is historical only.
 
 Read [Continuation and recreation](documentation.md#continuation-and-recreation) for
 repository ownership, compatibility limits and the next safe step. The approved
-workflow sequences and their explicit deferral are in [TODO.md](TODO.md). Beads
-tracks current ownership; the repository contains the continuation contract.
+workflow sequences, deferred AI selection and acceptance conditions are in
+[TODO.md](TODO.md), including source record IDs and the 2026-12-13 necessity
+estimates. That backlog can be understood without the old Beads database;
+current ownership and authorization must still be checked when work resumes.
 
 The explicit-target Core 2.20 deployment passed on OpenShift 4.21 on 2026-11-13,
 including ready application/database state, trusted public route, protected API

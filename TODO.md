@@ -1,12 +1,23 @@
 # TODO
 
+Source record IDs identify the deferred-work migration; continuation does not
+require the original Beads database. Necessity scores are agent estimates from
+the 2026-12-13 review, not new priorities or execution approvals.
+
 ## Deferred WF7 workflows
 
 The owner selected all three workflows on 2026-12-08, then explicitly deferred
 workflow deployment on 2026-12-09. This preserves the agreed behavior for future
 continuation; it does not schedule work, grant live authority or claim delivery.
-Live ownership/status remains in Beads. Installer/core functional/repeat acceptance
-is complete for the selected test installation; these workflows are separate.
+Resume only on the user's direction and establish current live ownership then.
+Installer/core functional/repeat acceptance is complete for the selected test
+installation; these workflows are separate.
+
+- **Three demo workflows** — source `bead-wd-0gnz.45.29.1`, necessity **7/10**.
+  The selected sequences, remaining dependencies and acceptance checks are below.
+- **AI service/model selection on resumption** — source `bead-wd-jqsa`, necessity
+  **6/10**. This remains a deferred design choice, with no current input request
+  or installer blocker.
 
 | Workflow | Approved sequence | Existing automation needed |
 |---|---|---|
@@ -24,7 +35,9 @@ need verification. SSO and a healthy integration do not establish this behavior.
 AI service/model and hosting remain unselected. Explain the compatible endpoint
 options before requesting that decision when work resumes. Select protected
 endpoint/model/credential references through the established owning repositories;
-never request API keys in chat. ServiceNow selection is resolved; its connection,
+do not infer a provider from existing CLI profiles or request API keys in chat.
+Keep discovery/health integration credentials separate from workflow runtime
+credentials. ServiceNow selection is resolved; its connection,
 credential and ticket lifecycle are not implemented/tested by the installer.
 
 Implement small version-controlled deployed tests alongside each future workflow:

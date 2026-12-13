@@ -1,5 +1,20 @@
 # Design decisions history
 
+## Preserve deferred work in repository TODOs — 2026-12-13 CET
+
+The user requested review of unfinished Beads records, transfer of deferred work
+into each owning project's TODOs, and closure only after that transfer. The exact
+user decision time is unavailable. Clarify the existing workflow backlog rather
+than duplicate it: `bead-wd-0gnz.45.29.1` covers the three selected demo workflows
+(agent necessity estimate 7/10); `bead-wd-jqsa` covers AI service/model selection
+when they resume (6/10). The latter is deferred work, not an active input request.
+
+Retain the explicit deferral, workflow sequences, least-privilege template grants,
+credential separation and deployed acceptance requirements. The repository must
+supply this information without the old tracker. This documentation transfer
+changes no source version, workflow, runtime or permission and claims no new
+deployment or acceptance result.
+
 ## Correct the label rollout scope — 2026-12-13 11:02:31 CET
 
 The authorized label-only rollout selects the selected base-configured test AAP only. Earlier new-label
