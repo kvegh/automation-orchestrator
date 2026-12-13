@@ -1,5 +1,33 @@
 # Design decisions history
 
+## Project label alignment — 2026-12-13 10:39:53 CET
+
+The user selected `orchestrator`, replacing `orchestrator-autodeploy` for Automation Orchestrator, as part of the
+project-label correction. Keep the existing repository ownership: public setup
+or code/documentation here, with receiving-AAP configuration in the existing
+private companion where that project uses one. The user explicitly requested
+CaC and each project's own documentation before label-only rollout to the main
+AAP and the selected base-configured AAP. This grants no workload launch or
+installation of absent use cases; existing deferrals and runtime choices remain.
+
+Implementation changes the selected label definitions/associations and current
+patch metadata. No secret value, image, account, permission or application
+behavior is changed. Verification is limited to the source checks recorded by
+the coordinating worker until actual receiving-AAP relationship readback. The
+label CaC implementation is `d972152468dee95238d47991ca763fd7029b440d`; live application remains unverified.
+
+
+Source-check note recorded 2026-12-13 10:42:35 CET.
+
+Source verification: the paired private content parses with `orchestrator` on
+both job templates and its owned inventory. Non-label object fields are identical
+to HEAD. Strict offline production lint reports the same nine existing
+indentation-style findings on untouched and updated private data; the new
+inventory-label sequence adds none. Existing generated-data formatting is
+retained to avoid unrelated churn, and lint is not reported green. No installer,
+cleanup, live label apply or formal review ran in these checks.
+
+
 ## Complete installer and core functional acceptance — recorded 2026-12-11 00:51:43 CET
 
 The approved initial installation of public 0.3.0 with private CaC 0.7.0 passed

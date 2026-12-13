@@ -1,6 +1,17 @@
 # Automation Orchestrator Deployment
 
-Source version **0.3.0**: lean installer source, demo TLS defaults and separate AAP
+## AAP labels (0.3.1)
+
+The project label is `orchestrator`, replacing `orchestrator-autodeploy`.
+Its own private companion 0.7.1 declares the label on both job templates and
+records the owned inventory's desired association for the AutoDeploy label-only
+post-apply step. The pinned certified inventory module does not accept a labels
+parameter. These metadata changes launch neither the installer nor cleanup and
+do not resume the deferred business workflows. Source label checks and deployed
+label readback are separate from the historical installer acceptance below.
+
+
+Source version **0.3.1**: lean installer source, demo TLS defaults and separate AAP
 execution credentials. Installer, core authenticated application checks and one
 approved repeat run passed on the selected disposable lab on 2026-12-11 (CET).
 
