@@ -7,6 +7,9 @@ Shorten the added backlog entries to goals, essential constraints and finish
 checks. Existing deferrals, access boundaries and acceptance gaps remain.
 Documentation only; source version and deployed behavior are unchanged.
 
+Implementation `5fec3e206d2ebb59984dcfe90bcd66abc4702697` matched fresh SSH
+remote main; publication receipt recorded 2026-12-13 14:42:53 CET.
+
 ## Publish deferred-work documentation — 2026-12-13 14:32:23 CET
 
 Documentation commit `00fe148400927c59bc6c048a9c7ef13cb486fb35` clarifies the
